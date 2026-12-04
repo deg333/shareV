@@ -165,3 +165,6 @@ With link 3 turning about A the uniformly turning angle is β = θ + φ, so the 
 
 ## Saving & file names
 Saving no longer asks where to put the file. Files go to the default folder (`ShareV-Data/Screenshots` unless changed), inside a sub-folder per month (`2026-11`). Open **Settings ▸ Saving & file names…** to change the default folder, turn month folders off, edit the month-folder and file-name patterns (tokens `{name} {yyyy} {MM} {MMM} {MMMM} {dd} {HH} {mm} {ss} {n}`), or switch "Ask where to save every time" back on. Existing names get " (2)", " (3)"… appended. Ctrl+S on an already-saved file overwrites it; Save As always asks.
+
+## Region picker: window detection
+While the region overlay is open, the window under the cursor is framed and labelled (title and size). A plain click captures that window; dragging still selects any free region. Windows only (top-level windows, not inner controls).

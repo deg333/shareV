@@ -104,6 +104,9 @@ struct Editor {
 }
 struct Overlay {
     url: String,
+    /// visible top-level windows on this monitor, top-most first: [x, y, w, h] in screenshot pixels + title
+    wins: Vec<(i32, i32, i32, i32, String)>,
+    img_w: u32,
     tx: Option<oneshot::Sender<Option<RegionIn>>>,
     // monitor geometry in xcap units (physical px; points on macOS)
     mx: i32,
@@ -369,12 +372,41 @@ fn ensure_overlay(app: &AppHandle) -> Result<WebviewWindow, String> {
         .map_err(|e| e.to_string())
 }
 
+/// Windows that can be hovered and clicked in the region picker (top-most first, clipped to the monitor).
+fn window_zones(img_w: u32, img_h: u32, mx: i32, my: i32, mw: u32, include_self: bool) -> Vec<(i32, i32, i32, i32, String)> {
+    let Ok(wins) = xcap::Window::all() else { return Vec::new() };
+    let me = if include_self { 0 } else { std::process::id() };
+    let k = img_w as f64 / mw.max(1) as f64;
+    let mut out = Vec::new();
+    for w in wins {
+        if w.is_minimized().unwrap_or(true) || w.pid().unwrap_or(0) == me {
+            continue;
+        }
+        let (Ok(x), Ok(y), Ok(ww), Ok(hh)) = (w.x(), w.y(), w.width(), w.height()) else { continue };
+        let title = w.title().unwrap_or_default();
+        if ww < 40 || hh < 40 || (title.is_empty() && w.app_name().unwrap_or_default().is_empty()) {
+            continue;
+        }
+        let x0 = (((x - mx) as f64 * k).round() as i32).max(0);
+        let y0 = (((y - my) as f64 * k).round() as i32).max(0);
+        let x1 = ((((x - mx) as f64 + ww as f64) * k).round() as i32).min(img_w as i32);
+        let y1 = ((((y - my) as f64 + hh as f64) * k).round() as i32).min(img_h as i32);
+        if x1 - x0 > 20 && y1 - y0 > 20 {
+            out.push((x0, y0, x1 - x0, y1 - y0, title));
+        }
+    }
+    out
+}
+
 async fn region(app: &AppHandle, point: Option<(i32, i32)>) -> Result<Option<RgbaImage>, String> {
     let Shot { img: full, mx, my, mw, mh, scale } = blocking(move || shot_at_point(point)).await??;
     let for_overlay = full.clone();
     let url = blocking(move || overlay_jpeg(&for_overlay, scale)).await??;
+    let (iw, ih) = (full.width(), full.height());
+    let keep_self = shared(app).settings.lock().unwrap().capture_self;
+    let wins = blocking(move || window_zones(iw, ih, mx, my, mw, keep_self)).await?;
     let (tx, rx) = oneshot::channel();
-    *shared(app).overlay.lock().unwrap() = Some(Overlay { url, tx: Some(tx), mx, my, mw, mh });
+    *shared(app).overlay.lock().unwrap() = Some(Overlay { url, wins, img_w: iw, tx: Some(tx), mx, my, mw, mh });
     let win = ensure_overlay(app)?;
     // a page that is already loaded is told to fetch the picture; a freshly created one asks for it on load
     let _ = app.emit_to("overlay", "overlay-pending", ());
@@ -993,7 +1025,7 @@ fn open_path(p: &Path) {
 
 #[tauri::command]
 async fn overlay_init(app: AppHandle) -> Option<Value> {
-    shared(&app).overlay.lock().unwrap().as_ref().map(|o| json!({ "url": o.url }))
+    shared(&app).overlay.lock().unwrap().as_ref().map(|o| json!({ "url": o.url, "imgW": o.img_w, "wins": o.wins.iter().map(|w| json!({ "x": w.0, "y": w.1, "w": w.2, "h": w.3, "title": w.4 })).collect::<Vec<_>>() }))
 }
 
 /// Called by the overlay page once the screenshot is decoded: place the window over the monitor and show it.
