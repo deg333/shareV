@@ -168,3 +168,12 @@ Saving no longer asks where to put the file. Files go to the default folder (`Sh
 
 ## Region picker: window detection
 While the region overlay is open, the window under the cursor is framed and labelled (title and size). A plain click captures that window; dragging still selects any free region. Windows only (top-level windows, not inner controls).
+
+## Text alignment
+Text, text box and balloon have a Left / Centre / Right selector in the options bar (remembered per tool, copied by Copy/Paste style). Text boxes align inside the box; plain text aligns to its widest line.
+
+## Security notes
+- Opened `.svg` files are untrusted: the embedded shape list is validated (known shape types, finite numbers, plain colours, text only as text) and the screenshot must be an embedded image, so a crafted file cannot inject markup. Foreign SVGs are shown only as an `<img>` (scripts never run). Emoji SVGs are sanitised.
+- The pages run under a strict Content-Security-Policy (no inline script, no remote scripts/images; only `raw.githubusercontent.com` for emoji fetches).
+- `save_text_file` only writes svg/png/json/txt/html/csv, and generated file names/month folders cannot contain path separators or `..`.
+- `npm audit` reports no vulnerabilities (no runtime npm deps). Run `cargo audit` in `src-tauri` periodically for Rust crates.

@@ -82,13 +82,17 @@ function bounds(s) {
 
 // ------------------------------------------------------------------ SVG generation
 const opAttr = (name, v) => (v === undefined || v === null || v >= 1 ? '' : ` ${name}="${num(v)}"`);
-function textEls(s, x, y) {
+/** x offset of the text anchor inside a text area of width w, and the SVG text-anchor name, for left / centre / right alignment */
+const ALIGN = { left: [0, 'start'], center: [0.5, 'middle'], right: [1, 'end'] };
+function textEls(s, x, y, areaW) {
   if (s._editing || !s.text) return '';
   const first = y + s.size * 0.95;
-  const tsp = s._lines.map((l, i) => `<tspan x="${num(x)}" y="${num(first + i * lineH(s))}">${esc(l) || ' '}</tspan>`).join('');
+  const [k, anchor] = ALIGN[s.al] || ALIGN.left;
+  const ax = x + k * (areaW === undefined ? bounds(s).w : areaW);
+  const tsp = s._lines.map((l, i) => `<tspan x="${num(ax)}" y="${num(first + i * lineH(s))}">${esc(l) || ' '}</tspan>`).join('');
   const outline = s.type === 'text' && s.sw > 0 && s.stroke && s.stroke !== 'none'
     ? ` stroke="${s.stroke}"${opAttr('stroke-opacity', s.sa)} stroke-width="${s.sw * 2}" stroke-linejoin="round" paint-order="stroke"` : '';
-  return `<text font-family="${esc(FONT)}" font-size="${s.size}"${s.bold ? ' font-weight="bold"' : ''} fill="${s.tc}"${opAttr('fill-opacity', s.ta)}${outline} xml:space="preserve">${tsp}</text>`;
+  return `<text font-family="${esc(FONT)}" font-size="${s.size}"${s.bold ? ' font-weight="bold"' : ''} fill="${s.tc}"${anchor === 'start' ? '' : ` text-anchor="${anchor}"`}${opAttr('fill-opacity', s.ta)}${outline} xml:space="preserve">${tsp}</text>`;
 }
 
 function balloonPath(s) {
@@ -274,10 +278,10 @@ function shapeInner(s, hit) {
     case 'textbox':
       layout(s);
       return `<rect x="${num(s.x)}" y="${num(s.y)}" width="${num(s.w)}" height="${num(s.h)}" rx="3" ${st} stroke-linejoin="round"/>` +
-        textEls(s, s.x + PAD, s.y + PAD);
+        textEls(s, s.x + PAD, s.y + PAD, s.w - 2 * PAD);
     case 'balloon':
       layout(s);
-      return `<path d="${balloonPath(s)}" ${st} stroke-linejoin="round"/>` + textEls(s, s.x + PAD, s.y + PAD);
+      return `<path d="${balloonPath(s)}" ${st} stroke-linejoin="round"/>` + textEls(s, s.x + PAD, s.y + PAD, s.w - 2 * PAD);
     case 'step': {
       const r = s.size / 2, label = String(s.n);
       const fs = s.size * (label.length > 2 ? 0.4 : label.length > 1 ? 0.5 : 0.58);
@@ -553,9 +557,39 @@ function fit() {
   setZoom(Math.min(1, aw / state.w, ah / state.h));
 }
 
+// A .svg file the user opens is untrusted input: its embedded shape list ends up in innerHTML attribute templates,
+// so every value is forced back into the shape it should have (known type, finite numbers, plain colours, text as text).
+const SHAPE_TYPES = new Set(['rect', 'ellipse', 'line', 'arrow', 'pen', 'bezier', 'text', 'textbox', 'balloon', 'highlight', 'blur', 'pixelate', 'step', 'emoji', 'ocr']);
+const NUM_KEYS = ['id', 'x', 'y', 'w', 'h', 'x1', 'y1', 'x2', 'y2', 'tx', 'ty', 'size', 'sw', 'sa', 'fa', 'ta', 'shz', 'hz', 'amt', 'n', 'cx', 'cy'];
+const COLOR_RE = /^(#[0-9a-fA-F]{3,8}|none|[a-zA-Z]{3,20}|rgba?\(\s*[\d.]+%?\s*(,\s*[\d.]+%?\s*){2,3}\))$/;
+function cleanShapes(list) {
+  if (!Array.isArray(list)) return [];
+  const fin = (v) => (Number.isFinite(+v) ? +v : 0);
+  const out = [];
+  for (const raw of list.slice(0, 5000)) {
+    if (!raw || typeof raw !== 'object' || !SHAPE_TYPES.has(raw.type)) continue;
+    const s = {};
+    for (const [k, v] of Object.entries(raw)) {
+      if (k.startsWith('_')) continue;
+      if (k === 'type') { s.type = raw.type; continue; } // keeps the key order of the file
+      if (NUM_KEYS.includes(k)) s[k] = fin(v);
+      else if (k === 'stroke' || k === 'fill' || k === 'tc') s[k] = typeof v === 'string' && COLOR_RE.test(v) ? v : '#ff0000';
+      else if (k === 'text' || k === 'key') s[k] = String(v).slice(0, 20000);
+      else if (k === 'al') s[k] = ALIGN[v] ? v : 'left';
+      else if (typeof v === 'boolean') s[k] = v;
+      else if (k === 'pts' && Array.isArray(v)) s[k] = v.slice(0, 100000).map((p) => [fin(p && p[0]), fin(p && p[1])]);
+      else if (k === 'nodes' && Array.isArray(v)) s[k] = v.slice(0, 10000).map((n) => ({ ...Object.fromEntries(Object.entries(n || {}).map(([a, b]) => [a, typeof b === 'boolean' ? b : fin(b)])) }));
+    }
+    if (!Number.isFinite(s.id) || s.id <= 0) s.id = out.length + 1;
+    out.push(s);
+  }
+  return out;
+}
 function loadDoc({ bg, w, h, shapes }, name) {
+  if (typeof bg !== 'string' || !/^data:image\//i.test(bg)) throw new Error('This file has no embedded screenshot');
+  w = Math.min(Math.max(1, Math.round(+w) || 1), 32000); h = Math.min(Math.max(1, Math.round(+h) || 1), 32000);
   state.bg = bg; state.w = w; state.h = h;
-  state.shapes = shapes || [];
+  state.shapes = cleanShapes(shapes);
   state.nextId = state.shapes.reduce((m, s) => Math.max(m, s.id), 0) + 1;
   state.sel = null; state.undo = []; state.redo = []; state.loaded = true; state.name = name || '';
   svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
@@ -637,7 +671,7 @@ const RED = '#ff0000', WHITE = '#ffffff', YELLOW = '#ffff00';
 const ALPHA = { sa: 1, fa: 1, ta: 1 };
 const SHADOW_DEFAULT = { sh: false, shz: 4 };
 const LINE_OPTS = { stroke: RED, sw: 4, hs: false, he: false, hz: 20 };
-const BOX_OPTS = { fill: RED, fillOn: true, stroke: WHITE, sw: 3, tc: WHITE, size: 24, bold: false };
+const BOX_OPTS = { fill: RED, fillOn: true, stroke: WHITE, sw: 3, tc: WHITE, size: 24, bold: false, al: 'left' };
 const DEFAULT_OPTS = {
   rect: { stroke: RED, sw: 4, fill: YELLOW, fillOn: false },
   ellipse: { stroke: RED, sw: 4, fill: YELLOW, fillOn: false },
@@ -645,7 +679,7 @@ const DEFAULT_OPTS = {
   arrow: { ...LINE_OPTS, he: true },
   pen: { ...LINE_OPTS },
   bezier: { ...LINE_OPTS, fill: RED, fillOn: false },
-  text: { tc: WHITE, stroke: RED, sw: 5, size: 28, bold: true }, // white text with a red outline
+  text: { tc: WHITE, stroke: RED, sw: 5, size: 28, bold: true, al: 'left' }, // white text with a red outline
   textbox: { ...BOX_OPTS },
   balloon: { ...BOX_OPTS },
   highlight: { fill: YELLOW, fa: 0.5, stroke: RED, sw: 0 },
@@ -699,22 +733,22 @@ function applySettings(obj) {
 
 const P = {
   stroke: $('pStroke'), fill: $('pFill'), fillOn: $('pFillOn'), text: $('pText'),
-  width: $('pWidth'), size: $('pSize'), bold: $('pBold'),
+  width: $('pWidth'), size: $('pSize'), bold: $('pBold'), align: $('pAlign'),
   strokeA: $('pStrokeA'), fillA: $('pFillA'), textA: $('pTextA'),
   headStart: $('pHeadStart'), headEnd: $('pHeadEnd'), headSize: $('pHeadSize'), num: $('pNum'),
   amount: $('pAmount'), shadow: $('pShadow'), shadowSize: $('pShadowSize'),
 };
 const KEYMAP = {
-  stroke: 'stroke', fill: 'fill', fillOn: 'fillOn', text: 'tc', width: 'sw', size: 'size', bold: 'bold',
+  stroke: 'stroke', fill: 'fill', fillOn: 'fillOn', text: 'tc', width: 'sw', size: 'size', bold: 'bold', align: 'al',
   strokeA: 'sa', fillA: 'fa', textA: 'ta', headStart: 'hs', headEnd: 'he', headSize: 'hz',
   amount: 'amt', shadow: 'sh', shadowSize: 'shz',
 };
 const LINEY = ['stroke', 'width', 'headStart', 'headEnd', 'headSize'];
-const BOXY = ['stroke', 'fill', 'fillOn', 'text', 'width', 'size', 'bold'];
+const BOXY = ['stroke', 'fill', 'fillOn', 'text', 'width', 'size', 'bold', 'align'];
 const RELEVANT = {
   rect: ['stroke', 'fill', 'fillOn', 'width'], ellipse: ['stroke', 'fill', 'fillOn', 'width'],
   line: LINEY, arrow: LINEY, pen: LINEY, bezier: [...LINEY, 'fill', 'fillOn'],
-  text: ['text', 'stroke', 'width', 'size', 'bold'], textbox: BOXY, balloon: BOXY, highlight: ['stroke', 'fill', 'width'],
+  text: ['text', 'stroke', 'width', 'size', 'bold', 'align'], textbox: BOXY, balloon: BOXY, highlight: ['stroke', 'fill', 'width'],
   step: ['fill', 'text', 'stroke', 'width', 'size', 'num'],
   blur: ['amount'], pixelate: ['amount'], ocr: [], emoji: ['size', 'emoji'],
 };
@@ -764,6 +798,7 @@ function loadOpts(type) {
   if ('sw' in o) P.width.value = o.sw;
   if ('size' in o) P.size.value = o.size;
   if ('bold' in o) P.bold.checked = o.bold;
+  P.align.value = o.al || 'left';
   P.strokeA.value = Math.round((o.sa ?? 1) * 100);
   P.fillA.value = Math.round((o.fa ?? 1) * 100);
   P.textA.value = Math.round((o.ta ?? 1) * 100);
@@ -781,6 +816,7 @@ function syncProps() {
     if ('sw' in s) P.width.value = s.sw;
     if (s.size) P.size.value = s.size;
     if ('bold' in s) P.bold.checked = !!s.bold;
+    if (TEXTY.has(s.type)) P.align.value = s.al || 'left';
     P.strokeA.value = Math.round((s.sa ?? 1) * 100);
     P.fillA.value = Math.round((s.fa ?? (s.type === 'highlight' ? 0.5 : 1)) * 100);
     P.textA.value = Math.round((s.ta ?? 1) * 100);
@@ -831,6 +867,7 @@ function applyProp(s, key, v, store) {
       case 'shadowSize': if (SHADOWY.has(s.type)) s.shz = clamp(Math.round(+v || 4), 1, 40); break;
       case 'num': if (s.type === 'step' && state.sels.length === 1) s.n = Math.max(0, Math.round(+v || 0)); break;
       case 'bold': if ('bold' in s) s.bold = v; break;
+      case 'align': if (TEXTY.has(s.type)) s.al = v; break;
       case 'strokeA': s.sa = store; break;
       case 'fillA': s.fa = store; break;
       case 'textA': s.ta = store; break;
@@ -888,7 +925,7 @@ function newShape0(tool, p) {
   const base = { id: state.nextId++, type: tool, ...alpha };
   const heads = { hs: !!o.hs, he: !!o.he, hz: o.hz };
   const filled = o.fillOn ? o.fill : 'none';
-  const txt = { text: '', size: o.size, bold: !!o.bold, tc: o.tc };
+  const txt = { text: '', size: o.size, bold: !!o.bold, tc: o.tc, al: o.al || 'left' };
   switch (tool) {
     case 'rect': case 'ellipse':
       return { ...base, x: p.x, y: p.y, w: 0, h: 0, stroke: o.stroke, sw: o.sw, fill: filled };
@@ -1148,6 +1185,7 @@ function positionEditor(s) {
   layout(s);
   ta.style.fontSize = s.size * z + 'px';
   ta.style.fontWeight = s.bold ? 'bold' : 'normal';
+  ta.style.textAlign = s.al || 'left';
   ta.style.color = s.tc;
   const outlined = s.type === 'text' && s.sw > 0;
   ta.style.webkitTextStroke = outlined ? `${s.sw * 2 * z}px ${s.stroke}` : '0';
@@ -1719,7 +1757,7 @@ $('helpClose').onclick = () => toggleHelp(false);
 help.addEventListener('mousedown', (e) => { if (e.target === help) toggleHelp(false); });
 
 // ------------------------------------------------------------------ copy / paste style (format painter + context menu)
-const STYLE_KEYS = ['stroke', 'sw', 'sa', 'fill', 'fa', 'tc', 'ta', 'bold', 'sh', 'shz'];
+const STYLE_KEYS = ['stroke', 'sw', 'sa', 'fill', 'fa', 'tc', 'ta', 'bold', 'al', 'sh', 'shz'];
 let styleClip = null; // {type, props}
 function copyStyleFrom(s) {
   const props = {};
@@ -1741,6 +1779,7 @@ function applyStyleTo(t, clip) {
   if ('fill' in t && p.fa !== undefined) t.fa = p.fa;
   if ('tc' in t && p.tc !== undefined) { t.tc = p.tc; if (p.ta !== undefined) t.ta = p.ta; }
   if ('bold' in t && p.bold !== undefined) t.bold = p.bold;
+  if (TEXTY.has(t.type) && p.al !== undefined) t.al = p.al;
   if (p.size !== undefined && (same || (TEXTY.has(t.type) && 'size' in t && clip.type !== 'emoji' && clip.type !== 'step'))) {
     if (t.type === 'emoji') { const c = { x: t.x + t.w / 2, y: t.y + t.h / 2 }; t.w = t.h = p.size; t.x = c.x - p.size / 2; t.y = c.y - p.size / 2; } else if ('size' in t) t.size = p.size;
   }

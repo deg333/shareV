@@ -218,7 +218,7 @@ const SHOT = process.env.SHOT; // optional screenshot path
   // reload the saved svg: shapes come back editable
   await page.evaluate((s) => window.__sharev.loadSvgText(s, 'x.svg'), svg);
   assert.deepStrictEqual(await types(), ['rect', 'ellipse', 'line', 'arrow', 'highlight', 'pen', 'bezier', 'text', 'textbox', 'balloon', 'step', 'step', 'step']);
-  assert.strictEqual(await page.evaluate(() => window.__saved === window.__sharev.buildSvg()), true, 'save/load roundtrip is stable');
+  { const [a, b] = await page.evaluate(() => [window.__saved, window.__sharev.buildSvg()]); const i = [...a].findIndex((c, k) => c !== b[k]); assert.strictEqual(i, -1, 'save/load roundtrip is stable: ' + a.slice(i - 80, i + 120) + ' <> ' + b.slice(i - 80, i + 120)); }
 
   // PNG rendering of the SVG works (annotations are painted)
   const png = await page.evaluate(() => window.__sharev.renderPng());
@@ -690,6 +690,39 @@ const SHOT = process.env.SHOT; // optional screenshot path
   await page.keyboard.press('F3');
   assert.ok(await page.locator('#sim').isVisible(), 'F3 opens it');
   await page.keyboard.press('F3');
+
+  // ---- hostile .svg: values in the embedded shape list cannot break out of attributes
+  {
+    const evil = await page.evaluate(() => {
+      const png = window.__state.bg;
+      const shapes = [{ id: 1, type: 'rect', x: '10', y: 10, w: 50, h: 50, stroke: 'red" onload="window.__pwn=1" x="', fill: 'none', sw: 2 }, { id: 2, type: 'script', x: 1 }, { id: 3, type: 'text', x: 5, y: 5, text: '<img src=x onerror=window.__pwn=2>', size: 'abc', tc: '#fff', al: 'evil"' }];
+      const data = JSON.stringify({ version: 1, w: 100, h: 100, shapes });
+      const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+      return `<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 100 100"><image id="sharev-bg" xlink:href="${png}" width="100" height="100"/><metadata id="sharev-data">${esc(data)}</metadata></svg>`;
+    });
+    await page.evaluate((s) => window.__sharev.loadSvgText(s, 'evil.svg'), evil);
+    const r = await page.evaluate(() => ({ types: window.__state.shapes.map((s) => s.type), stroke: window.__state.shapes[0].stroke, x: window.__state.shapes[0].x, al: window.__state.shapes[1].al, pwn: window.__pwn, html: document.body.innerHTML.includes('onload="window.__pwn') }));
+    assert.deepStrictEqual(r.types, ['rect', 'text'], 'unknown shape types are dropped');
+    assert.strictEqual(r.stroke, '#ff0000'); assert.strictEqual(r.x, 10); assert.strictEqual(r.al, 'left');
+    assert.ok(!r.html && r.pwn === undefined, 'no attribute injection');
+  }
+
+  // ---- text alignment
+  {
+    await page.evaluate(() => { const s = window.__state; s.shapes.push({ id: 9001, type: 'textbox', x: 20, y: 20, w: 300, h: 80, text: 'hi', size: 20, bold: false, tc: '#fff', fill: '#f00', stroke: '#fff', sw: 0, sa: 1, fa: 1, ta: 1 }); s.sel = 9001; s.sels = [9001]; });
+    await page.click('#bSelect').catch(() => {});
+    await page.evaluate(() => window.__sharev.setTool('select'));
+    await page.selectOption('#pAlign', 'center');
+    let svg = await page.evaluate(() => window.__sharev.buildSvg());
+    assert.ok(/text-anchor="middle"/.test(svg) && /<tspan x="170"/.test(svg), 'centre aligned: anchor in the middle of the box');
+    await page.selectOption('#pAlign', 'right');
+    svg = await page.evaluate(() => window.__sharev.buildSvg());
+    assert.ok(/text-anchor="end"/.test(svg) && /<tspan x="312"/.test(svg), 'right aligned');
+    await page.selectOption('#pAlign', 'left');
+    svg = await page.evaluate(() => window.__sharev.buildSvg());
+    assert.ok(/<tspan x="28"/.test(svg) && !/text-anchor="(middle|end)"[^>]*><tspan x="28"/.test(svg), 'left aligned is the default');
+    await page.evaluate(() => { const s = window.__state; s.shapes = s.shapes.filter((x) => x.id !== 9001); s.sel = null; s.sels = []; });
+  }
 
   // ---- Saving & file names dialog
   await page.keyboard.press('Escape');

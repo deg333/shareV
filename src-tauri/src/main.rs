@@ -886,6 +886,11 @@ async fn set_capture_opts(app: AppHandle, delay: u32, include_self: bool) {
 /// Generic "save this text as a file" (the simulator's SVG exports). `default_name` supplies {name} for the file-name pattern.
 #[tauri::command]
 async fn save_text_file(app: AppHandle, default_name: String, ext: String, filter_name: String, content: String) -> Result<Option<String>, String> {
+    // the page chooses the extension: only plain document types may be written, never e.g. .exe/.bat/.lnk
+    let ext = ext.trim_start_matches('.').to_ascii_lowercase();
+    if !["svg", "png", "json", "txt", "html", "csv"].contains(&ext.as_str()) {
+        return Err(format!("file type .{ext} is not allowed"));
+    }
     let name = Path::new(&default_name).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "ShareV".into());
     let ask = shared(&app).settings.lock().unwrap().ask_where_to_save;
     let path = if ask {
