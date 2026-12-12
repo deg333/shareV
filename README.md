@@ -177,3 +177,6 @@ Text, text box and balloon have a Left / Centre / Right selector in the options 
 - The pages run under a strict Content-Security-Policy (no inline script, no remote scripts/images; only `raw.githubusercontent.com` for emoji fetches).
 - `save_text_file` only writes svg/png/json/txt/html/csv, and generated file names/month folders cannot contain path separators or `..`.
 - `npm audit` reports no vulnerabilities (no runtime npm deps). Run `cargo audit` in `src-tauri` periodically for Rust crates.
+
+## Automated security checks
+`.github/workflows/security.yml` runs on every push, pull request and weekly: `cargo audit` (Rust crates), `npm audit` and CodeQL (JavaScript static analysis, results in the repo's Security tab). Enable "Code scanning" in the repository's Security settings if CodeQL upload is refused.

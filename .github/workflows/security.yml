@@ -1,0 +1,56 @@
+# Security checks on every push and pull request (plus a weekly run, because new advisories appear for old code).
+name: Security
+
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: '17 5 * * 1'   # Mondays 05:17 UTC
+
+permissions:
+  contents: read
+
+jobs:
+  cargo-audit:
+    name: cargo audit (Rust crates)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --locked
+      - name: Audit Cargo.lock against the RustSec advisory database
+        working-directory: src-tauri
+        run: cargo audit
+
+  npm-audit:
+    name: npm audit (JavaScript)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Audit npm packages (fails on moderate or worse)
+        run: |
+          if [ -f package-lock.json ]; then
+            npm audit --audit-level=moderate
+          else
+            npm install --package-lock-only --ignore-scripts
+            npm audit --audit-level=moderate
+          fi
+
+  codeql:
+    name: CodeQL (JavaScript)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write   # lets CodeQL publish results to the Security tab
+    steps:
+      - uses: actions/checkout@v4
+      - uses: github/codeql-action/init@v3
+        with:
+          languages: javascript-typescript
+          queries: security-extended
+      - uses: github/codeql-action/analyze@v3
+        with:
+          category: /language:javascript-typescript
