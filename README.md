@@ -1,7 +1,7 @@
 # ShareV
 
 A portable, ShareX-style screen capture tool whose annotations are **real SVG vectors**.
-Built with Electron; no installer, no registry, all data lives next to the executable in `ShareV-Data/`.
+Built with Tauri; no installer, no registry, all data lives next to the executable in `ShareV-Data/`.
 
 ## Capture
 | Mode | Default hotkey |
