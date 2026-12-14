@@ -11,10 +11,11 @@
   const st = {
     calc: { deg: true, memory: 0, history: [] },           // history: {expr, res, raw}
     conv: { cat: 'Length', from: 'Millimeter', to: 'Inch', val: '100', digits: 8, history: [] }, // history: {cat, from, to, a, b}
+    trig: { deg: 45, mode: 'deg' },                          // unit circle tab (angle in degrees, display unit)
     tab: 'calc',
   };
   function loadLocal() { try { setState(JSON.parse(localStorage.getItem(KEY) || 'null')); } catch { /* ignore */ } }
-  function getState() { return { calc: st.calc, conv: st.conv, tab: st.tab }; }
+  function getState() { return { calc: st.calc, conv: st.conv, trig: st.trig, tab: st.tab }; }
   function setState(o) {
     if (!o || typeof o !== 'object') return;
     const keep = (arr, ok) => (Array.isArray(arr) ? arr.filter(ok).slice(0, MAX_HISTORY) : []);
@@ -33,8 +34,12 @@
       st.conv.digits = [4, 6, 8, 10, 12].includes(o.conv.digits) ? o.conv.digits : 8;
       st.conv.history = keep(o.conv.history, (h) => h && C.CATEGORIES[h.cat] && typeof h.a === 'string' && typeof h.b === 'string');
     }
-    if (o.tab === 'calc' || o.tab === 'conv') st.tab = o.tab;
-    if (built) { syncCalc(); syncConv(); showTab(st.tab); }
+    if (o.trig && typeof o.trig === 'object') {
+      st.trig.deg = Number.isFinite(o.trig.deg) ? Math.min(360, Math.max(0, o.trig.deg)) : 45;
+      st.trig.mode = ['deg', 'rad', 'tau'].includes(o.trig.mode) ? o.trig.mode : 'deg';
+    }
+    if (o.tab === 'calc' || o.tab === 'conv' || o.tab === 'trig') st.tab = o.tab;
+    if (built) { syncCalc(); syncConv(); if (uc) { uc.presets(); uc.render(); } showTab(st.tab); }
   }
   function save() {
     try { localStorage.setItem(KEY, JSON.stringify(getState())); } catch { /* ignore */ }
@@ -44,7 +49,7 @@
     .then(() => window.__flash && window.__flash(`${what} copied`)).catch(() => window.__flash && window.__flash('Could not copy'));
 
   // ------------------------------------------------------------------ build the panel
-  let built = false;
+  let built = false, uc = null;
   const panel = $('calcSide');
   const KEYS = [ // label, text to insert (or action), css class
     ['Deg', '@deg', 'fn'], ['(', '(', 'fn'], [')', ')', 'fn'], ['x²', '^2', 'fn'], ['xʸ', '^', 'fn'],
@@ -60,7 +65,7 @@
     if (built) return;
     built = true;
     panel.innerHTML = `
-      <div class="sidehead"><div class="tabs"><button data-tab="calc">Calculator</button><button data-tab="conv">Convert</button></div>
+      <div class="sidehead"><div class="tabs"><button data-tab="calc">Calculator</button><button data-tab="conv">Convert</button><button data-tab="trig" title="Unit circle, sin / cos / tan curves and the unit vector">Unit circle</button></div>
         <button id="calcClose" title="Close (F2)">&times;</button></div>
 
       <section id="viewCalc">
@@ -86,7 +91,10 @@
           <label>digits <select id="cvDigits">${[4, 6, 8, 10, 12].map((d) => `<option value="${d}">${d}</option>`).join('')}</select></label></div>
         <div class="histhead"><span>History</span><span class="hint">click an entry to reload it</span><button id="cvClear">Clear</button></div>
         <div id="cvHist" class="hist"></div>
-      </section>`;
+      </section>
+
+      <section id="viewTrig" hidden></section>`;
+    if (window.UnitCircle && window.UnitCircle.mount) uc = window.UnitCircle.mount($('viewTrig'), st.trig, { save, copy });
     wireCalc();
     wireConv();
     syncCalc();
@@ -98,6 +106,11 @@
     st.tab = t;
     $('viewCalc').hidden = t !== 'calc';
     $('viewConv').hidden = t !== 'conv';
+    $('viewTrig').hidden = t !== 'trig';
+    panel.classList.toggle('wide', t === 'trig'); // the unit circle needs more room than the keypad
+    if (t !== 'trig' && uc) uc.stop();
+    if (t === 'trig' && uc) uc.render();
+    if (window.__fitSoon) window.__fitSoon();
     panel.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === t));
   }
 
@@ -308,12 +321,13 @@
     build();
     if (tab) showTab(tab);
     if (window.__openPanel) window.__openPanel('calc'); else panel.hidden = false;
-    setTimeout(() => ($('viewCalc').hidden ? $('cvA') : $('calcIn')).focus(), 0);
+    setTimeout(() => focusTab(), 0);
   }
+  function focusTab() { if (st.tab === 'calc') $('calcIn').focus(); else if (st.tab === 'conv') $('cvA').focus(); }
   loadLocal();
   document.addEventListener('click', (e) => {
     const t = e.target.closest && e.target.closest('#calcSide [data-tab]');
-    if (t) { showTab(t.dataset.tab); save(); setTimeout(() => ($('viewCalc').hidden ? $('cvA') : $('calcIn')).focus(), 0); }
+    if (t) { showTab(t.dataset.tab); save(); setTimeout(() => focusTab(), 0); }
     if (e.target.closest && e.target.closest('#calcClose')) { if (window.__openPanel) window.__openPanel(null); else panel.hidden = true; }
   });
   window.ShareVCalc = { open, getState, setState, build };

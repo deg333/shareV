@@ -691,6 +691,35 @@ const SHOT = process.env.SHOT; // optional screenshot path
   assert.ok(await page.locator('#sim').isVisible(), 'F3 opens it');
   await page.keyboard.press('F3');
 
+  // ---- unit circle tab
+  {
+    await page.keyboard.press('F2');
+    await page.click('#calcSide [data-tab=trig]');
+    assert.ok(await page.locator('#ucCircle').isVisible() && await page.locator('#ucGraph').isVisible(), 'unit circle and curves shown');
+    assert.ok(await page.evaluate(() => document.getElementById('calcSide').classList.contains('wide')), 'panel widens');
+    const val = (cls) => page.textContent(`#ucCards .${cls} .v`);
+    assert.strictEqual(await val('sin'), '0.707'); assert.strictEqual(await val('cos'), '0.707'); assert.strictEqual(await val('tan'), '1');
+    assert.ok((await page.textContent('#ucCards .sin .s')).includes('\u221a2/2'), 'exact value');
+    await page.click('#ucPresets [data-deg="60"]');
+    assert.strictEqual(await val('sin'), '0.866'); assert.strictEqual(await val('cos'), '0.5');
+    await page.click('#ucModes [data-mode=rad]');
+    assert.strictEqual(await page.textContent('#ucAngle'), '\u03c0/3');
+    await page.click('#ucModes [data-mode=tau]');
+    assert.strictEqual(await page.textContent('#ucAngle'), '\u03c4/6');
+    assert.ok((await page.textContent('#ucGraph')).includes('\u03c4/2'), 'graph axis follows the unit');
+    await page.click('#ucPresets [data-deg="90"]');
+    assert.strictEqual(await val('tan'), 'undefined');
+    const box = await page.locator('#ucCircle').boundingBox();   // drag the point to the left of the circle = 180 deg
+    await page.mouse.move(box.x + box.width * 0.5 + 10, box.y + box.height * 0.5 - 40);
+    await page.mouse.down(); await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.5); await page.mouse.up();
+    assert.strictEqual(await page.textContent('#ucAngle'), '\u03c4/2', 'dragging sets the angle');
+    assert.ok((await page.textContent('#ucVec')).includes('|u|') && (await page.textContent('#ucVec')).includes('-1'), 'vector components shown');
+    await page.click('#ucModes [data-mode=deg]');
+    await page.click('#calcSide [data-tab=calc]');
+    assert.ok(!(await page.evaluate(() => document.getElementById('calcSide').classList.contains('wide'))), 'panel narrows again');
+    await page.keyboard.press('F2');
+  }
+
   // ---- hostile .svg: values in the embedded shape list cannot break out of attributes
   {
     const evil = await page.evaluate(() => {

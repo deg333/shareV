@@ -1337,6 +1337,7 @@ function openPanel(which) {
   if (state.loaded) fit();
 }
 window.__openPanel = openPanel;
+window.__fitSoon = () => requestAnimationFrame(() => { if (state.loaded) fit(); }); // the side panel changed width
 function openSide(on = true) { openPanel(on ? 'ocr' : null); }
 function showHl(box) {
   $('hl').innerHTML = box

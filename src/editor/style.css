@@ -132,7 +132,7 @@ button.emojibtn img { width: 22px; height: 22px; display: block; }
 #calcSide { width: 350px; flex: none; display: flex; flex-direction: column; background: var(--panel); border-left: 1px solid var(--line); min-height: 0; overflow: hidden; }
 #calcSide .sidehead { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px 2px 8px; }
 #calcSide .tabs { display: flex; gap: 2px; background: #1b1c1f; border-radius: 7px; padding: 2px; }
-#calcSide .tabs button { height: 26px; padding: 0 12px; }
+#calcSide .tabs button { height: 26px; padding: 0 10px; }
 #calcSide .tabs button.on { background: #1f4a7a; }
 #calcSide section { display: flex; flex-direction: column; min-height: 0; flex: 1; padding: 6px 10px 10px; gap: 6px; }
 #calcSide input[type=text], #calcSide select { background: #1b1c1f; color: var(--fg); border: 1px solid var(--line); border-radius: 6px; font: inherit; min-width: 0; }
@@ -281,3 +281,38 @@ button.emojibtn img { width: 22px; height: 22px; display: block; }
 #sim .pc h4, #sim .pch { margin: 0 0 4px; font-size: 13.5px; } #sim .pch { margin-top: 12px; }
 @media (max-width: 1100px) { #sim .simmath { width: auto; } }
 #sim .seg[hidden], #sim .lbl[hidden] { display: none; }
+
+/* ---- unit circle tab (colours: the simulator palette - sin teal, cos purple, tan gold, angle orange) */
+#calcSide.wide { width: 470px; }
+#viewTrig { overflow: auto; padding-right: 6px; scrollbar-color: #3a4a74 #0f1729; }
+#viewTrig .uc { display: flex; flex-direction: column; gap: 8px; }
+#viewTrig .ucrow { display: flex; align-items: center; gap: 8px; }
+#viewTrig .ucseg { display: flex; flex: 1; background: #0b1220; border: 1px solid #1f2b45; border-radius: 9px; padding: 2px; gap: 2px; }
+#viewTrig .ucseg button { flex: 1; height: 26px; border: 1px solid transparent; color: #b9c5de; border-radius: 7px; font-size: 12.5px; }
+#viewTrig .ucseg button.on { background: #ff6a00; color: #fff; font-weight: 700; }
+#viewTrig .ucplay { height: 28px; padding: 0 12px; background: #1f6f3d; color: #fff; font-weight: 700; border-radius: 7px; font-size: 12.5px; }
+#viewTrig .uccard { background: #111a2e; border: 1px solid #1f2b45; border-radius: 12px; padding: 6px; }
+#viewTrig .uccard svg { width: 100%; height: auto; display: block; touch-action: none; user-select: none; }
+#ucCircle { cursor: grab; max-height: 270px; outline: none; } #ucCircle:focus-visible { outline: 2px solid #ff6a00; border-radius: 10px; }
+#ucGraph { cursor: crosshair; }
+#viewTrig input[type=range] { flex: 1; accent-color: #ff6a00; }
+#viewTrig .ucang { width: 84px; text-align: right; font-family: ui-monospace, Consolas, monospace; color: #ff9a4d; font-size: 15px; font-weight: 700; }
+#viewTrig .ucpresets { display: flex; flex-wrap: wrap; gap: 4px; }
+#viewTrig .ucpresets button { height: 24px; padding: 0 8px; font-size: 11.5px; background: #172139; border: 1px solid #243455; border-radius: 6px; color: #b9c5de; }
+#viewTrig .ucpresets button.on { border-color: #ff6a00; color: #fff; background: #2a1f1a; }
+#viewTrig .uccards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+#viewTrig .ucc { --c: #ff6a00; display: flex; flex-direction: column; align-items: center; height: auto; padding: 5px 4px; background: #111a2e; border: 1px solid #1f2b45; border-top: 3px solid var(--c); border-radius: 9px; min-width: 0; }
+#viewTrig .ucc.sin { --c: #2ea898; } #viewTrig .ucc.cos { --c: #8f64d8; } #viewTrig .ucc.tan { --c: #d3a92f; }
+#viewTrig .ucc:hover { filter: brightness(1.25); }
+#viewTrig .ucc .l { font-size: 10px; letter-spacing: .05em; color: #8b99b5; white-space: nowrap; }
+#viewTrig .ucc .v { font-family: ui-monospace, Consolas, monospace; font-size: 16px; font-weight: 700; color: var(--c); margin-top: 2px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+#viewTrig .ucc .s { font-size: 11px; color: #8b99b5; min-height: 14px; }
+#viewTrig .uclegend { display: flex; gap: 14px; justify-content: center; padding: 2px 0 2px; font-size: 12px; }
+#viewTrig .uclegend span { color: var(--c); font-weight: 600; } #viewTrig .uclegend span::before { content: ''; display: inline-block; width: 16px; height: 3px; background: var(--c); border-radius: 2px; margin-right: 5px; vertical-align: middle; }
+#viewTrig .ucvec { padding: 8px 10px; display: flex; flex-direction: column; gap: 5px; }
+#viewTrig .uvh { display: flex; align-items: center; gap: 8px; color: #cfd8ea; font-size: 13px; } #viewTrig .uvh span { flex: 1; color: #8b99b5; font-size: 12px; }
+#viewTrig .uvh button { height: 22px; font-size: 11.5px; padding: 0 8px; border: 1px solid #243455; border-radius: 6px; }
+#viewTrig .ucbar { display: grid; grid-template-columns: 78px 1fr 58px; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; }
+#viewTrig .ucbar svg { width: 100%; height: 14px; } #viewTrig .ucbar .bv { text-align: right; font-family: ui-monospace, Consolas, monospace; }
+#viewTrig .uvf { font-family: "Cambria Math", "Times New Roman", serif; color: #dfe6f3; font-size: 15px; } #viewTrig .uvf i { font-style: normal; font-weight: 700; font-family: ui-monospace, Consolas, monospace; font-size: 14px; }
+#viewTrig .uvf.dim { color: #8b99b5; font-size: 13px; }

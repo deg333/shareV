@@ -180,3 +180,6 @@ Text, text box and balloon have a Left / Centre / Right selector in the options 
 
 ## Automated security checks
 `.github/workflows/security.yml` runs on every push, pull request and weekly: `cargo audit` (Rust crates), `npm audit` and CodeQL (JavaScript static analysis, results in the repo's Security tab). Enable "Code scanning" in the repository's Security settings if CodeQL upload is refused.
+
+## Unit circle tab
+The calculator sidebar (F2) has a third tab, **Unit circle**: an interactive unit circle (drag the point, use the slider, preset angles, arrow keys, Shift = 15° steps, Play to spin it) with the sin, cos and tan segments, the sin / cos / tan curves with a cursor, readout cards (click to copy, exact values such as √2/2 for multiples of 30° and 45°) and the unit vector u = ⟨cos θ, sin θ⟩ with its components and |u| = 1. A switch shows angles in **degrees**, **radians** (multiples of π) or **tau** (τ = 2π, turns); the curve axis and presets follow. Colours match the simulator: sin teal, cos purple, tan gold, angle/vector orange.

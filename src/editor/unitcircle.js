@@ -1,0 +1,278 @@
+'use strict';
+/* Unit circle tab of the calculator sidebar: an interactive unit circle, the sin / cos / tan curves and the unit vector
+ * with its components. Angles can be shown in degrees, radians (multiples of pi) or tau (turns, tau = 2*pi).
+ * Colours are the ones of the crank & slider simulator: sin = teal, cos = purple, tan = gold, angle / vector = orange.
+ * The pure helpers (angle text, exact values) are at the top and are unit-tested in test/unitcircle.test.js. */
+(() => {
+  // ------------------------------------------------------------------ pure helpers
+  const TAU = 2 * Math.PI;
+  const gcd = (a, b) => (b ? gcd(b, a % b) : Math.abs(a));
+  const wrap = (deg) => ((deg % 360) + 360) % 360;
+  const trim = (n, d) => { const s = (+n).toFixed(d); return (/^-0(\.0*)?$/.test(s) ? s.slice(1) : s).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, ''); };
+  const f3 = (v) => (Number.isFinite(v) ? (Math.abs(v) < 0.0005 ? '0' : trim(v, 3)) : '∞');
+
+  /** "n/d" style text for k parts of a unit: frac(1,4,'τ') -> 'τ/4', frac(3,4,'τ') -> '3τ/4', frac(2,1,'π') -> '2π' */
+  function frac(n, d, sym) {
+    if (n === 0) return '0';
+    const g = gcd(n, d); n /= g; d /= g;
+    return (n === 1 ? '' : n) + sym + (d === 1 ? '' : '/' + d);
+  }
+  /** angle text in the chosen unit. Whole multiples of 15 degrees give exact fractions of pi / tau. Returns {main, alt} */
+  function angleText(deg, mode) {
+    deg = +deg;
+    const exact = Math.abs(deg / 15 - Math.round(deg / 15)) < 1e-9;
+    const k = Math.round(deg / 15); // number of 15-degree steps
+    if (mode === 'rad') {
+      const dec = trim((deg * Math.PI) / 180, 3) + ' rad';
+      return exact ? { main: frac(k, 12, 'π'), alt: k === 0 ? '' : dec } : { main: dec, alt: '' };
+    }
+    if (mode === 'tau') {
+      const dec = trim(deg / 360, 4) + ' τ';
+      return exact ? { main: frac(k, 24, 'τ'), alt: k === 0 ? '' : dec } : { main: dec, alt: '' };
+    }
+    return { main: trim(deg, 1) + '°', alt: '' };
+  }
+  /** axis tick text for a multiple of 90 degrees */
+  const tickText = (deg, mode) => angleText(deg, mode).main;
+
+  // exact values of sin / cos / tan for multiples of 30 and 45 degrees, from the first-quadrant table
+  const EX = { 0: ['0', '1', '0'], 30: ['1/2', '√3/2', '√3/3'], 45: ['√2/2', '√2/2', '1'], 60: ['√3/2', '1/2', '√3'], 90: ['1', '0', null] };
+  /** exact text of sin, cos, tan at this angle ('' when it is not a multiple of 30 / 45 degrees; tan may be null = undefined) */
+  function exactValues(deg) {
+    deg = Math.round(wrap(deg) * 1e6) / 1e6;
+    if (!Number.isInteger(deg) || (deg % 30 !== 0 && deg % 45 !== 0)) return null;
+    const q = Math.floor(deg / 90) % 4, r = deg - q * 90; // reference angle r (0..60) inside quadrant q
+    const S = EX[r][0], C = EX[r][1];
+    const neg = (s) => (s === '0' ? '0' : '-' + s);
+    // sin(90+r) = cos r, cos(90+r) = -sin r, sin(180+r) = -sin r, cos(180+r) = -cos r, sin(270+r) = -cos r, cos(270+r) = sin r
+    const sin = [S, C, neg(S), neg(C)][q], cos = [C, neg(S), neg(C), S][q];
+    let tan;
+    const t = deg % 180;
+    if (t === 90) tan = null;
+    else tan = t < 90 ? EX[t][2] : neg(EX[180 - t][2]);
+    return { sin, cos, tan };
+  }
+  const values = (deg) => {
+    const t = (wrap(deg) * Math.PI) / 180, s = Math.sin(t), c = Math.cos(t);
+    return { t, sin: s, cos: c, tan: Math.abs(c) < 1e-12 ? NaN : s / c };
+  };
+
+  const api = { angleText, tickText, exactValues, values, wrap, f3, frac };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  if (typeof window === 'undefined') return;
+  window.UnitCircle = api;
+
+  // ------------------------------------------------------------------ colours (the simulator's palette)
+  const COL = { sin: '#2ea898', cos: '#8f64d8', tan: '#d3a92f', ang: '#ff6a00', vec: '#e8591a', axis: '#8e9bb3', grid: '#1f2b45', bg: '#0b1220', card: '#111a2e', txt: '#dfe6f3' };
+  const MODES = [['deg', 'Degrees'], ['rad', 'Radians'], ['tau', 'Tau τ']];
+  const PRESETS = [0, 30, 45, 60, 90, 120, 135, 150, 180, 210, 225, 240, 270, 300, 315, 330];
+  const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+  /** Build the tab inside `root`. `st` = {deg, mode} is the saved state object; `hooks` = {save(), copy(text, what)} */
+  window.UnitCircle.mount = function mount(root, st, hooks) {
+    root.innerHTML = `
+      <div class="uc">
+        <div class="ucrow">
+          <div class="ucseg" id="ucModes">${MODES.map(([k, l]) => `<button data-mode="${k}">${l}</button>`).join('')}</div>
+          <button id="ucPlay" class="ucplay" title="Spin the angle">&#9654; Play</button>
+        </div>
+        <div class="uccard"><svg id="ucCircle" viewBox="0 0 300 300" tabindex="0" aria-label="Unit circle - drag to change the angle"></svg></div>
+        <div class="ucrow"><input type="range" id="ucSlider" min="0" max="360" step="1" aria-label="Angle"><span class="ucang" id="ucAngle"></span></div>
+        <div class="ucpresets" id="ucPresets"></div>
+        <div class="uccards" id="ucCards"></div>
+        <div class="uccard"><svg id="ucGraph" viewBox="0 0 440 210" aria-label="sin, cos and tan curves - click to change the angle"></svg>
+          <div class="uclegend"><span style="--c:${COL.sin}">sin &theta;</span><span style="--c:${COL.cos}">cos &theta;</span><span style="--c:${COL.tan}">tan &theta;</span></div></div>
+        <div class="uccard ucvec" id="ucVec"></div>
+      </div>`;
+    const $ = (id) => root.querySelector('#' + id);
+    const NS = 'http://www.w3.org/2000/svg';
+    let timer = null, last = 0;
+
+    // ---- circle geometry: unit = R px, centre (150,150); the view shows +-1.5
+    const R = 100, CX = 150, CY = 150;
+    const X = (x) => CX + x * R, Y = (y) => CY - y * R;
+    const L = (x1, y1, x2, y2, c, w = 2, extra = '') => `<line x1="${x1.toFixed(2)}" y1="${y1.toFixed(2)}" x2="${x2.toFixed(2)}" y2="${y2.toFixed(2)}" stroke="${c}" stroke-width="${w}" ${extra}/>`;
+    const T = (x, y, s, c, anchor = 'middle', size = 12, extra = '') => `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" fill="${c}" font-size="${size}" font-weight="700" text-anchor="${anchor}" ${extra}>${esc(s)}</text>`;
+
+    function drawCircle(v, deg) {
+      const px = X(v.cos), py = Y(v.sin);
+      let s = `<rect width="300" height="300" rx="10" fill="${COL.bg}"/>`;
+      // axes, unit circle, tangent axis x = 1
+      s += L(10, CY, 290, CY, COL.axis, 1) + L(CX, 10, CX, 290, COL.axis, 1);
+      s += `<circle cx="${CX}" cy="${CY}" r="${R}" fill="none" stroke="#3a4a74" stroke-width="1.5"/>`;
+      s += L(X(1), 12, X(1), 288, '#2a3558', 1, 'stroke-dasharray="3 4"');
+      s += T(X(1) + 3, CY + 13, '1', COL.axis, 'start', 10) + T(X(-1) - 3, CY + 13, '−1', COL.axis, 'end', 10);
+      s += T(CX + 5, Y(1) + 3, '1', COL.axis, 'start', 10) + T(CX + 5, Y(-1) + 3, '−1', COL.axis, 'start', 10);
+      // tan: ray from the origin through the point, up to the tangent line x = 1; the gold piece is tan(theta)
+      const tanOk = Number.isFinite(v.tan);
+      if (tanOk) {
+        let ty = v.tan; const lim = 1.45;
+        const k = Math.abs(ty) > lim ? lim / Math.abs(ty) : 1; // keep the drawing inside the view
+        s += L(CX, CY, X(1 * k), Y(ty * k), '#51608a', 1, 'stroke-dasharray="4 3"');
+        s += L(X(1), CY, X(1), Y(ty * k), COL.tan, 3);
+        if (Math.abs(ty) > 0.12) s += T(X(1) + 6, (CY + Y(ty * k)) / 2 + 4, 'tan', COL.tan, 'start', 11);
+      }
+      // cos (along the x axis) and sin (up from the axis to the point)
+      s += L(CX, CY, px, CY, COL.cos, 3.5) + L(px, CY, px, py, COL.sin, 3.5);
+      if (Math.abs(v.cos) > 0.18) s += T((CX + px) / 2, CY + (v.sin >= 0 ? 14 : -6), 'cos', COL.cos, 'middle', 11);
+      if (Math.abs(v.sin) > 0.18) s += T(px + (v.cos >= 0 ? -5 : 5), (CY + py) / 2 + 4, 'sin', COL.sin, v.cos >= 0 ? 'end' : 'start', 11);
+      // the unit vector with an arrow head, and the angle arc
+      const ux = v.cos, uy = v.sin, ah = 9, a = Math.atan2(uy, ux);
+      const hx = (ang) => px - ah * Math.cos(a + ang), hy = (ang) => py + ah * Math.sin(a + ang);
+      if (deg > 0.01) {
+        const r = 26, n = Math.max(2, Math.ceil(deg / 6));
+        let d = '';
+        for (let i = 0; i <= n; i++) { const t = (v.t * i) / n; d += (i ? 'L' : 'M') + (CX + r * Math.cos(t)).toFixed(1) + ' ' + (CY - r * Math.sin(t)).toFixed(1); }
+        s += `<path d="${d}" fill="none" stroke="${COL.ang}" stroke-width="2"/>`;
+      }
+      s += L(CX, CY, px, py, COL.vec, 3);
+      s += `<path d="M${px.toFixed(1)} ${py.toFixed(1)} L${hx(0.4).toFixed(1)} ${hy(0.4).toFixed(1)} L${hx(-0.4).toFixed(1)} ${hy(-0.4).toFixed(1)}Z" fill="${COL.vec}"/>`;
+      s += `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="5" fill="${COL.bg}" stroke="${COL.vec}" stroke-width="2.5"/>`;
+      s += T(CX + 36 * Math.cos(v.t / 2) , CY - 36 * Math.sin(v.t / 2) + 4, 'θ', COL.ang, 'middle', 13);
+      s += T(px + (ux >= 0 ? 8 : -8), py + (uy >= 0 ? -8 : 16), `(${f3(ux)}, ${f3(uy)})`, COL.txt, ux >= 0 ? 'start' : 'end', 11, 'style="paint-order:stroke" stroke="#0b1220" stroke-width="3"');
+      $('ucCircle').innerHTML = s;
+    }
+
+    // ---- curves: x = angle 0..360, y = -2..2 (tan is cut off outside)
+    const G = { l: 34, r: 12, t: 12, b: 28, w: 440, h: 210 };
+    const GX = (d) => G.l + (d / 360) * (G.w - G.l - G.r), GY = (y) => G.t + ((2 - y) / 4) * (G.h - G.t - G.b);
+    function drawGraph(v, deg) {
+      let s = `<rect width="${G.w}" height="${G.h}" rx="10" fill="${COL.bg}"/>`;
+      for (const y of [-2, -1, 0, 1, 2]) {
+        s += L(G.l, GY(y), G.w - G.r, GY(y), y === 0 ? COL.axis : COL.grid, y === 0 ? 1.2 : 1);
+        s += T(G.l - 5, GY(y) + 4, String(y), COL.axis, 'end', 10, 'font-weight="400"');
+      }
+      for (const d of [0, 90, 180, 270, 360]) {
+        s += L(GX(d), G.t, GX(d), G.h - G.b, COL.grid, 1);
+        s += T(GX(d), G.h - G.b + 15, tickText(d, st.mode), COL.ang, d === 0 ? 'start' : d === 360 ? 'end' : 'middle', 10.5, 'font-weight="600"');
+      }
+      const path = (fn, c, clip) => {
+        let d = '', pen = false, prev = null;
+        for (let a = 0; a <= 360; a += clip ? 0.5 : 2) {
+          const y = fn(a);
+          const bad = !Number.isFinite(y) || Math.abs(y) > 2.4 || (clip && prev !== null && Math.sign(y) !== Math.sign(prev) && Math.abs(y - prev) > 1);
+          if (bad) { pen = false; prev = Number.isFinite(y) ? y : null; continue; }
+          d += (pen ? 'L' : 'M') + GX(a).toFixed(1) + ' ' + GY(y).toFixed(1);
+          pen = true; prev = y;
+        }
+        return `<path d="${d}" fill="none" stroke="${c}" stroke-width="2.2" stroke-linejoin="round"/>`;
+      };
+      const rad = (a) => (a * Math.PI) / 180;
+      s += path((a) => Math.sin(rad(a)), COL.sin) + path((a) => Math.cos(rad(a)), COL.cos);
+      s += path((a) => { const c = Math.cos(rad(a)); return Math.abs(c) < 1e-9 ? NaN : Math.sin(rad(a)) / c; }, COL.tan, true);
+      // the cursor follows the angle
+      const x = GX(deg);
+      s += L(x, G.t, x, G.h - G.b, COL.ang, 1.5, 'stroke-dasharray="4 3"');
+      for (const [val, c] of [[v.sin, COL.sin], [v.cos, COL.cos], [v.tan, COL.tan]]) {
+        if (Number.isFinite(val) && Math.abs(val) <= 2.2) s += `<circle cx="${x.toFixed(1)}" cy="${GY(val).toFixed(1)}" r="4" fill="${c}" stroke="${COL.bg}" stroke-width="1.5"/>`;
+      }
+      $('ucGraph').innerHTML = s;
+    }
+
+    // ---- numbers
+    function cards(v, deg) {
+      const ex = exactValues(deg);
+      const at = angleText(deg, st.mode);
+      const item = (cls, label, val, sub, copy) => `<button class="ucc ${cls}" data-copy="${esc(copy)}" title="Click to copy ${esc(copy)}"><span class="l">${label}</span><span class="v">${esc(val)}</span><span class="s">${esc(sub || ' ')}</span></button>`;
+      $('ucCards').innerHTML =
+        item('ang', 'θ', at.main, at.alt || (st.mode === 'deg' ? trim((deg * Math.PI) / 180, 3) + ' rad' : trim(deg, 1) + '°'), at.main) +
+        item('sin', 'sin θ', f3(v.sin), ex ? '= ' + ex.sin : '', f3(v.sin)) +
+        item('cos', 'cos θ', f3(v.cos), ex ? '= ' + ex.cos : '', f3(v.cos)) +
+        item('tan', 'tan θ', Number.isFinite(v.tan) ? f3(v.tan) : 'undefined', ex && ex.tan ? '= ' + ex.tan : '', Number.isFinite(v.tan) ? f3(v.tan) : 'undefined');
+    }
+    function vector(v) {
+      const c = f3(v.cos), s = f3(v.sin);
+      const bar = (val, col, lbl) => {
+        const w = Math.abs(val) * 50;
+        return `<div class="ucbar"><span class="bl" style="color:${col}">${lbl}</span><svg viewBox="-60 0 120 12"><line x1="-50" y1="6" x2="50" y2="6" stroke="#1f2b45" stroke-width="1"/><line x1="0" y1="1" x2="0" y2="11" stroke="#566080"/>` +
+          `<rect x="${val >= 0 ? 0 : -w}" y="2" width="${w.toFixed(1)}" height="8" rx="2" fill="${col}"/></svg><span class="bv" style="color:${col}">${val >= 0 ? '+' : ''}${f3(val)}</span></div>`;
+      };
+      $('ucVec').innerHTML = `
+        <div class="uvh"><b>Unit vector</b> <span>u(θ) = &lang;cos θ, sin θ&rang;</span><button id="ucCopyVec" title="Copy the vector">&#10064; copy</button></div>
+        ${bar(v.cos, COL.cos, 'x = cos θ')}${bar(v.sin, COL.sin, 'y = sin θ')}
+        <div class="uvf">u = <i style="color:${COL.cos}">${c}</i> <b>î</b> + <i style="color:${COL.sin}">${s}</i> <b>ĵ</b> &nbsp;=&nbsp; &lang;<i style="color:${COL.cos}">${c}</i>, <i style="color:${COL.sin}">${s}</i>&rang;</div>
+        <div class="uvf dim">|u| = √(cos²θ + sin²θ) = √(${f3(v.cos * v.cos)} + ${f3(v.sin * v.sin)}) = <b>${f3(Math.hypot(v.cos, v.sin))}</b></div>`;
+    }
+
+    function render() {
+      const deg = wrap(st.deg), v = values(deg);
+      const shown = st.deg >= 360 ? 360 : deg;
+      drawCircle(values(shown), shown); drawGraph(values(shown), shown); cards(values(shown), shown); vector(values(shown));
+      $('ucSlider').value = String(Math.round(shown * 100) / 100);
+      const at = angleText(shown, st.mode);
+      $('ucAngle').textContent = at.main;
+      root.querySelectorAll('#ucModes button').forEach((b) => b.classList.toggle('on', b.dataset.mode === st.mode));
+      root.querySelectorAll('#ucPresets button').forEach((b) => b.classList.toggle('on', Math.abs(+b.dataset.deg - shown) < 0.5));
+      void v;
+    }
+    function presets() {
+      $('ucPresets').innerHTML = [...PRESETS, 360].map((d) => `<button data-deg="${d}" title="${d}°">${esc(tickText(d, st.mode))}</button>`).join('');
+    }
+    const setDeg = (d, persist = true) => { st.deg = Math.min(360, Math.max(0, d)); render(); if (persist) hooks.save(); };
+
+    // ---- interaction
+    function angleFrom(e, svg, cx, cy) {
+      const r = svg.getBoundingClientRect();
+      const x = ((e.clientX - r.left) / r.width) * (svg.viewBox.baseVal.width) - cx;
+      const y = cy - ((e.clientY - r.top) / r.height) * (svg.viewBox.baseVal.height);
+      return { x, y };
+    }
+    function snap(d, e) { return e.shiftKey ? Math.round(d / 15) * 15 : Math.round(d); }
+    function drag(svg, calc) {
+      svg.addEventListener('pointerdown', (e) => {
+        stop();
+        svg.setPointerCapture(e.pointerId);
+        setDeg(calc(e));
+        const move = (ev) => setDeg(calc(ev), false);
+        const up = () => { svg.removeEventListener('pointermove', move); svg.removeEventListener('pointerup', up); hooks.save(); };
+        svg.addEventListener('pointermove', move); svg.addEventListener('pointerup', up);
+      });
+    }
+    drag($('ucCircle'), (e) => {
+      const p = angleFrom(e, $('ucCircle'), CX, CY);
+      return snap(wrap((Math.atan2(p.y + 0, p.x) * 180) / Math.PI), e);
+    });
+    drag($('ucGraph'), (e) => {
+      const r = $('ucGraph').getBoundingClientRect();
+      const x = ((e.clientX - r.left) / r.width) * G.w;
+      return snap(((x - G.l) / (G.w - G.l - G.r)) * 360, e);
+    });
+    $('ucCircle').addEventListener('keydown', (e) => {
+      const step = e.shiftKey ? 15 : 1;
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') { setDeg(wrap(st.deg - step)); e.preventDefault(); }
+      if (e.key === 'ArrowRight' || e.key === 'ArrowUp') { setDeg(wrap(st.deg + step)); e.preventDefault(); }
+    });
+    $('ucSlider').addEventListener('input', (e) => { stop(); setDeg(+e.target.value); });
+    root.addEventListener('click', (e) => {
+      const m = e.target.closest('[data-mode]');
+      if (m) { st.mode = m.dataset.mode; presets(); render(); hooks.save(); return; }
+      const p = e.target.closest('#ucPresets [data-deg]');
+      if (p) { stop(); setDeg(+p.dataset.deg); return; }
+      const c = e.target.closest('[data-copy]');
+      if (c) { hooks.copy(c.dataset.copy, 'Value'); return; }
+      if (e.target.closest('#ucCopyVec')) { const v = values(st.deg); hooks.copy(`<${f3(v.cos)}, ${f3(v.sin)}>`, 'Unit vector'); return; }
+      if (e.target.closest('#ucPlay')) { timer ? stop() : play(); }
+    });
+    function play() {
+      if (timer) return;
+      if (st.deg >= 360) st.deg = 0;
+      last = performance.now();
+      $('ucPlay').innerHTML = '&#10074;&#10074; Pause';
+      const tick = (now) => {
+        st.deg = (st.deg + ((now - last) / 1000) * 30) % 360; last = now;
+        render();
+        timer = requestAnimationFrame(tick);
+      };
+      timer = requestAnimationFrame(tick);
+    }
+    function stop() {
+      if (!timer) return;
+      cancelAnimationFrame(timer); timer = null;
+      $('ucPlay').innerHTML = '&#9654; Play';
+      hooks.save();
+    }
+    presets();
+    render();
+    return { render, stop, presets };
+  };
+})();
