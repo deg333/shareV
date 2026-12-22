@@ -188,3 +188,8 @@ The calculator sidebar (F2) has a third tab, **Unit circle**: an interactive uni
 Click two points (or drag) to measure between them: ShareV draws the extension lines, the dimension line with arrow heads (they flip outside when the span is short) and a label that stays upright at any angle. Drag the round middle handle to move the dimension line closer or further away, drag the end handles to re-measure. Double-click (or Enter) edits the label text; clear it to go back to the measured value.
 
 **Scale:** the options bar has `Length` (the real length of the selected dimension), `px/unit`, a unit (px, mm, cm, m, km, in, ft, yd, mi) and decimals. Type the true length of one dimension to calibrate and every dimension follows, or set `px/unit` directly. The scale is saved inside the SVG.
+
+## Dimension outline, unit-circle SVG and typed angles
+- **Dimension outline:** `Outline` (width, 0 = none) and a colour in the options bar draw a contrasting layer under the dimension lines, arrows and label so they stay readable on any background.
+- **Unit circle → screenshot:** in the Unit circle tab, `Copy SVG` copies the picture (circle, or circle + curves, with a caption of θ / sin / cos / tan) as SVG text. `Ctrl+V` in the editor (or the `Insert` button) places it on the current screenshot as a movable, resizable object that is saved inside the file. Any SVG text on the clipboard can be pasted this way.
+- **Typed angle:** the Angle box accepts up to 3 decimals in the current unit, or `45deg`, `0.5rad`, `pi/6`, `3pi/2`, `tau/8`, `2*(15+15)`. Invalid text is marked red; Esc restores the value.

@@ -734,6 +734,16 @@ const SHOT = process.env.SHOT; // optional screenshot path
     await page.evaluate(() => { window.__state.scale = { ppu: 1, unit: 'px', dec: 0 }; });
     await page.evaluate((s) => window.__sharev.loadSvgText(s, 'dim.svg'), saved);
     assert.deepStrictEqual(await page.evaluate(() => window.__state.scale), { ppu: 40, unit: 'mm', dec: 2 });
+    // outline: a wider contrasting layer under the lines and arrows
+    await page.keyboard.press('Escape');
+    const noOl = (await page.evaluate(() => window.__sharev.buildSvg())).match(/stroke-width="2"/g).length;
+    await page.evaluate(() => { const s = window.__state.shapes.find((x) => x.type === 'dim'); window.__state.sel = s.id; window.__sharev.setTool('select'); });
+    await page.fill('#pDimOl', '3'); await page.fill('#pDimOlC', '#00ff00');
+    const olSvg = await page.evaluate(() => window.__sharev.buildSvg());
+    assert.ok(olSvg.includes('stroke="#00ff00" stroke-width="8"'), 'outline layer: width 2 + 2*3');
+    assert.ok((olSvg.match(/stroke-width="2"/g) || []).length === noOl, 'main lines unchanged');
+    assert.strictEqual((await dims())[0].ol, 3);
+    await page.fill('#pDimOl', '0');
     // click-click: two clicks make a dimension too
     await page.keyboard.press('Escape'); await page.keyboard.press('d');
     await page.mouse.click(...P2(100, 300)); await page.mouse.move(...P2(250, 340), { steps: 3 }); await page.mouse.click(...P2(250, 340));
@@ -766,7 +776,38 @@ const SHOT = process.env.SHOT; // optional screenshot path
     await page.mouse.down(); await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.5); await page.mouse.up();
     assert.strictEqual(await page.textContent('#ucAngle'), '\u03c4/2', 'dragging sets the angle');
     assert.ok((await page.textContent('#ucVec')).includes('|u|') && (await page.textContent('#ucVec')).includes('-1'), 'vector components shown');
+    // typed angle
     await page.click('#ucModes [data-mode=deg]');
+    await page.fill('#ucAngIn', '45.1234');
+    await page.press('#ucAngIn', 'Enter');
+    assert.strictEqual(await page.inputValue('#ucAngIn'), '45.123', 'degrees keep 3 decimals');
+    assert.strictEqual(await val('sin'), '0.709');
+    await page.fill('#ucAngIn', 'pi/6');
+    assert.strictEqual(await val('sin'), '0.5', 'pi/6 = 30 degrees');
+    await page.fill('#ucAngIn', 'nonsense');
+    assert.ok(await page.locator('#ucAngIn.bad').count() === 1, 'invalid text is flagged');
+    await page.press('#ucAngIn', 'Escape');
+    assert.strictEqual(await page.inputValue('#ucAngIn'), '30');
+    await page.click('#ucModes [data-mode=tau]'); await page.fill('#ucAngIn', '0.125'); await page.press('#ucAngIn', 'Enter');
+    assert.strictEqual(await page.textContent('#ucAngle'), '\u03c4/8');
+    await page.click('#ucModes [data-mode=deg]');
+    // copy as SVG, paste into the screenshot
+    await page.evaluate(() => { window.__copied = null; });
+    await page.selectOption('#ucWhat', 'both');
+    await page.click('#ucCopySvg');
+    const copiedSvg = await page.evaluate(() => window.__copied);
+    assert.ok(/^<svg[^>]*viewBox="0 0 440/.test(copiedSvg) && copiedSvg.includes('sin 0.707') && copiedSvg.includes('<path'), 'SVG copied (circle + curves + caption)');
+    assert.ok(await page.evaluate((s) => new DOMParser().parseFromString(s, 'image/svg+xml').querySelector('parsererror') === null, copiedSvg), 'valid XML');
+    const nShapes = await page.evaluate(() => window.__state.shapes.length);
+    await page.evaluate(async (txt) => { const dt = new DataTransfer(); dt.setData('text/plain', txt); document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true })); }, copiedSvg);
+    assert.strictEqual(await page.evaluate(() => window.__state.shapes.length), nShapes + 1, 'Ctrl+V of SVG text places it on the screenshot');
+    await page.click('#ucInsert');
+    assert.strictEqual(await page.evaluate(() => window.__state.shapes.length), nShapes + 2, 'Insert button places it too');
+    const placed = await page.evaluate(() => window.__state.shapes.at(-1));
+    assert.ok(placed.type === 'emoji' && placed.key.startsWith('d:') && placed.w >= 120 && placed.h > placed.w, 'scaled, keeps aspect');
+    assert.ok((await page.evaluate(() => window.__sharev.buildSvg())).includes('sin 0.707'), 'travels inside the saved file');
+    await page.evaluate(() => { window.__state.shapes.length = window.__state.shapes.length - 2; });
+
     await page.click('#calcSide [data-tab=calc]');
     assert.ok(!(await page.evaluate(() => document.getElementById('calcSide').classList.contains('wide'))), 'panel narrows again');
     await page.keyboard.press('F2');

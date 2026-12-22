@@ -316,3 +316,12 @@ button.emojibtn img { width: 22px; height: 22px; display: block; }
 #viewTrig .ucbar svg { width: 100%; height: 14px; } #viewTrig .ucbar .bv { text-align: right; font-family: ui-monospace, Consolas, monospace; }
 #viewTrig .uvf { font-family: "Cambria Math", "Times New Roman", serif; color: #dfe6f3; font-size: 15px; } #viewTrig .uvf i { font-style: normal; font-weight: 700; font-family: ui-monospace, Consolas, monospace; font-size: 14px; }
 #viewTrig .uvf.dim { color: #8b99b5; font-size: 13px; }
+#viewTrig .ucinrow { flex-wrap: wrap; }
+#viewTrig .ucinrow label { color: #8b99b5; font-size: 12px; }
+#viewTrig .ucinrow input[type=text] { width: 86px; height: 26px; background: #0b1220; color: #ff9a4d; border: 1px solid #243455; border-radius: 6px; padding: 0 8px; font-family: ui-monospace, Consolas, monospace; font-size: 14px; font-weight: 700; text-align: right; }
+#viewTrig .ucinrow input.bad { border-color: #ff5d5d; color: #ff8a80; }
+#viewTrig .ucunit { color: #8b99b5; font-size: 12px; width: 24px; }
+#viewTrig .ucfill { flex: 1; }
+#viewTrig .ucinrow select { height: 26px; background: #172139; color: #b9c5de; border: 1px solid #243455; border-radius: 6px; font-size: 12px; }
+#viewTrig .ucinrow button { height: 26px; padding: 0 9px; background: #172139; border: 1px solid #243455; border-radius: 6px; color: #dfe6f3; font-size: 12px; }
+#viewTrig .ucact .ucfill { color: #8b99b5; font-size: 12px; }

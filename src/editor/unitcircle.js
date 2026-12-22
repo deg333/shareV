@@ -27,10 +27,10 @@
       return exact ? { main: frac(k, 12, 'π'), alt: k === 0 ? '' : dec } : { main: dec, alt: '' };
     }
     if (mode === 'tau') {
-      const dec = trim(deg / 360, 4) + ' τ';
+      const dec = trim(deg / 360, 3) + ' τ';
       return exact ? { main: frac(k, 24, 'τ'), alt: k === 0 ? '' : dec } : { main: dec, alt: '' };
     }
-    return { main: trim(deg, 1) + '°', alt: '' };
+    return { main: trim(deg, 3) + '°', alt: '' };
   }
   /** axis tick text for a multiple of 90 degrees */
   const tickText = (deg, mode) => angleText(deg, mode).main;
@@ -57,7 +57,49 @@
     return { t, sin: s, cos: c, tan: Math.abs(c) < 1e-12 ? NaN : s / c };
   };
 
-  const api = { angleText, tickText, exactValues, values, wrap, f3, frac };
+  /** Parse what the user typed in the angle box and return degrees (0..360), or NaN.
+   *  Plain numbers use the current unit (deg / rad / tau = turns, up to 3 decimals); "45deg", "0.5rad" force a unit;
+   *  expressions with pi or tau (pi/4, 3pi/2, tau/8, 2*pi) are radians. + - * / and brackets are allowed. */
+  function parseAngle(text, mode) {
+    let s = String(text).trim().toLowerCase().replace(/\u03c0/g, 'pi').replace(/\u03c4/g, 'tau').replace(/\u00b0/g, 'deg').replace(/\s+/g, '');
+    let unit = null;
+    if (/deg$/.test(s)) { unit = 'deg'; s = s.slice(0, -3); } else if (/rad$/.test(s)) { unit = 'rad'; s = s.slice(0, -3); }
+    if (!s) return NaN;
+    const hasConst = /pi|tau/.test(s);
+    s = s.replace(/(\d|\))(?=pi|tau|\()/g, '$1*').replace(/(pi|tau)(?=\d|\()/g, '$1*');
+    let i = 0;
+    const peek = () => s[i];
+    const num = () => { const m = /^(\d+\.?\d*|\.\d+)/.exec(s.slice(i)); if (!m) return NaN; i += m[0].length; return parseFloat(m[0]); };
+    const factor = () => {
+      if (peek() === '-') { i++; return -factor(); }
+      if (peek() === '+') { i++; return factor(); }
+      if (peek() === '(') { i++; const v = expr(); if (peek() !== ')') return NaN; i++; return v; }
+      if (s.startsWith('pi', i)) { i += 2; return Math.PI; }
+      if (s.startsWith('tau', i)) { i += 3; return TAU; }
+      return num();
+    };
+    const term = () => { let v = factor(); while (peek() === '*' || peek() === '/') { const op = s[i++]; const r = factor(); v = op === '*' ? v * r : v / r; } return v; };
+    const expr = () => { let v = term(); while (peek() === '+' || peek() === '-') { const op = s[i++]; const r = term(); v = op === '+' ? v + r : v - r; } return v; };
+    const val = expr();
+    if (i !== s.length || !Number.isFinite(val)) return NaN;
+    let deg;
+    if (unit === 'deg') deg = val;
+    else if (unit === 'rad' || hasConst) deg = (val * 180) / Math.PI;
+    else if (mode === 'rad') deg = (val * 180) / Math.PI;
+    else if (mode === 'tau') deg = val * 360;
+    else deg = val;
+    deg = Math.round(deg * 1e6) / 1e6;
+    if (deg < 0 || deg > 360) deg = wrap(deg);
+    if (!unit && !hasConst && mode === 'deg') deg = Math.round(deg * 1000) / 1000; // up to 3 decimals
+    return deg;
+  }
+  /** the angle as shown in the number box, in the current unit, at most 3 decimals */
+  function angleInput(deg, mode) {
+    return mode === 'rad' ? trim((deg * Math.PI) / 180, 3) : mode === 'tau' ? trim(deg / 360, 3) : trim(deg, 3);
+  }
+  const UNIT_SUFFIX = { deg: '\u00b0', rad: 'rad', tau: '\u03c4' };
+
+  const api = { parseAngle, angleInput, angleText, tickText, exactValues, values, wrap, f3, frac };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window === 'undefined') return;
   window.UnitCircle = api;
@@ -78,6 +120,12 @@
         </div>
         <div class="uccard"><svg id="ucCircle" viewBox="0 0 300 300" tabindex="0" aria-label="Unit circle - drag to change the angle"></svg></div>
         <div class="ucrow"><input type="range" id="ucSlider" min="0" max="360" step="1" aria-label="Angle"><span class="ucang" id="ucAngle"></span></div>
+        <div class="ucrow ucinrow"><label for="ucAngIn">Angle</label>
+          <input type="text" id="ucAngIn" inputmode="decimal" autocomplete="off" spellcheck="false" title="Type an angle (up to 3 decimals). In the current unit, or e.g. 45deg, 0.5rad, pi/6, 3pi/2, tau/8"><span id="ucUnit" class="ucunit"></span></div>
+        <div class="ucrow ucact"><span class="ucfill">SVG:</span>
+          <select id="ucWhat" title="What the SVG contains"><option value="circle">Circle</option><option value="both">Circle + curves</option></select>
+          <button id="ucCopySvg" title="Copy the picture as SVG; paste it into the screenshot with Ctrl+V">&#10064; Copy SVG</button>
+          <button id="ucInsert" title="Place the picture on the current screenshot">&#8615; Insert</button></div>
         <div class="ucpresets" id="ucPresets"></div>
         <div class="uccards" id="ucCards"></div>
         <div class="uccard"><svg id="ucGraph" viewBox="0 0 440 210" aria-label="sin, cos and tan curves - click to change the angle"></svg>
@@ -92,9 +140,9 @@
     const R = 100, CX = 150, CY = 150;
     const X = (x) => CX + x * R, Y = (y) => CY - y * R;
     const L = (x1, y1, x2, y2, c, w = 2, extra = '') => `<line x1="${x1.toFixed(2)}" y1="${y1.toFixed(2)}" x2="${x2.toFixed(2)}" y2="${y2.toFixed(2)}" stroke="${c}" stroke-width="${w}" ${extra}/>`;
-    const T = (x, y, s, c, anchor = 'middle', size = 12, extra = '') => `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" fill="${c}" font-size="${size}" font-weight="700" text-anchor="${anchor}" ${extra}>${esc(s)}</text>`;
+    const T = (x, y, s, c, anchor = 'middle', size = 12, extra = '') => `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" fill="${c}" font-size="${size}" ${/font-weight/.test(extra) ? '' : 'font-weight="700" '}text-anchor="${anchor}" ${extra}>${esc(s)}</text>`;
 
-    function drawCircle(v, deg) {
+    function circleMarkup(v, deg) {
       const px = X(v.cos), py = Y(v.sin);
       let s = `<rect width="300" height="300" rx="10" fill="${COL.bg}"/>`;
       // axes, unit circle, tangent axis x = 1
@@ -130,13 +178,13 @@
       s += `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="5" fill="${COL.bg}" stroke="${COL.vec}" stroke-width="2.5"/>`;
       s += T(CX + 36 * Math.cos(v.t / 2) , CY - 36 * Math.sin(v.t / 2) + 4, 'θ', COL.ang, 'middle', 13);
       s += T(px + (ux >= 0 ? 8 : -8), py + (uy >= 0 ? -8 : 16), `(${f3(ux)}, ${f3(uy)})`, COL.txt, ux >= 0 ? 'start' : 'end', 11, 'style="paint-order:stroke" stroke="#0b1220" stroke-width="3"');
-      $('ucCircle').innerHTML = s;
+      return s;
     }
 
     // ---- curves: x = angle 0..360, y = -2..2 (tan is cut off outside)
     const G = { l: 34, r: 12, t: 12, b: 28, w: 440, h: 210 };
     const GX = (d) => G.l + (d / 360) * (G.w - G.l - G.r), GY = (y) => G.t + ((2 - y) / 4) * (G.h - G.t - G.b);
-    function drawGraph(v, deg) {
+    function graphMarkup(v, deg) {
       let s = `<rect width="${G.w}" height="${G.h}" rx="10" fill="${COL.bg}"/>`;
       for (const y of [-2, -1, 0, 1, 2]) {
         s += L(G.l, GY(y), G.w - G.r, GY(y), y === 0 ? COL.axis : COL.grid, y === 0 ? 1.2 : 1);
@@ -166,7 +214,7 @@
       for (const [val, c] of [[v.sin, COL.sin], [v.cos, COL.cos], [v.tan, COL.tan]]) {
         if (Number.isFinite(val) && Math.abs(val) <= 2.2) s += `<circle cx="${x.toFixed(1)}" cy="${GY(val).toFixed(1)}" r="4" fill="${c}" stroke="${COL.bg}" stroke-width="1.5"/>`;
       }
-      $('ucGraph').innerHTML = s;
+      return s;
     }
 
     // ---- numbers
@@ -175,7 +223,7 @@
       const at = angleText(deg, st.mode);
       const item = (cls, label, val, sub, copy) => `<button class="ucc ${cls}" data-copy="${esc(copy)}" title="Click to copy ${esc(copy)}"><span class="l">${label}</span><span class="v">${esc(val)}</span><span class="s">${esc(sub || ' ')}</span></button>`;
       $('ucCards').innerHTML =
-        item('ang', 'θ', at.main, at.alt || (st.mode === 'deg' ? trim((deg * Math.PI) / 180, 3) + ' rad' : trim(deg, 1) + '°'), at.main) +
+        item('ang', 'θ', at.main, at.alt || (st.mode === 'deg' ? trim((deg * Math.PI) / 180, 3) + ' rad' : trim(deg, 3) + '°'), at.main) +
         item('sin', 'sin θ', f3(v.sin), ex ? '= ' + ex.sin : '', f3(v.sin)) +
         item('cos', 'cos θ', f3(v.cos), ex ? '= ' + ex.cos : '', f3(v.cos)) +
         item('tan', 'tan θ', Number.isFinite(v.tan) ? f3(v.tan) : 'undefined', ex && ex.tan ? '= ' + ex.tan : '', Number.isFinite(v.tan) ? f3(v.tan) : 'undefined');
@@ -194,13 +242,30 @@
         <div class="uvf dim">|u| = √(cos²θ + sin²θ) = √(${f3(v.cos * v.cos)} + ${f3(v.sin * v.sin)}) = <b>${f3(Math.hypot(v.cos, v.sin))}</b></div>`;
     }
 
+    /** A self-contained SVG of the current picture (circle, optionally the curves, and a caption) for copying / pasting into a screenshot */
+    function exportSvg(what) {
+      const deg = st.deg >= 360 ? 360 : wrap(st.deg), v = values(deg);
+      const both = what !== 'circle';
+      const W = both ? 440 : 300, ox = both ? 70 : 0, capY = both ? 300 + 8 + 210 + 22 : 300 + 22, H = capY + 12;
+      const at = angleText(deg, st.mode);
+      const f = (x) => (Number.isFinite(x) ? f3(x) : 'undefined');
+      const cap = `<text x="${W / 2}" y="${capY}" text-anchor="middle" font-size="14" font-weight="700">` +
+        `<tspan fill="${COL.ang}">\u03b8 = ${esc(at.main)}</tspan><tspan fill="${COL.sin}" dx="14">sin ${f(v.sin)}</tspan><tspan fill="${COL.cos}" dx="14">cos ${f(v.cos)}</tspan><tspan fill="${COL.tan}" dx="14">tan ${f(v.tan)}</tspan></text>`;
+      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" font-family="'Segoe UI', Helvetica, Arial, sans-serif">` +
+        `<rect width="${W}" height="${H}" rx="12" fill="${COL.bg}"/>` +
+        `<g transform="translate(${ox},0)">${circleMarkup(v, deg)}</g>` +
+        (both ? `<g transform="translate(0,308)">${graphMarkup(v, deg)}</g>` : '') + cap + `</svg>`;
+    }
+    const what = () => $('ucWhat').value;
     function render() {
       const deg = wrap(st.deg), v = values(deg);
       const shown = st.deg >= 360 ? 360 : deg;
-      drawCircle(values(shown), shown); drawGraph(values(shown), shown); cards(values(shown), shown); vector(values(shown));
+      $('ucCircle').innerHTML = circleMarkup(values(shown), shown); $('ucGraph').innerHTML = graphMarkup(values(shown), shown); cards(values(shown), shown); vector(values(shown));
       $('ucSlider').value = String(Math.round(shown * 100) / 100);
       const at = angleText(shown, st.mode);
       $('ucAngle').textContent = at.main;
+      $('ucUnit').textContent = UNIT_SUFFIX[st.mode];
+      if (root.ownerDocument.activeElement !== $('ucAngIn')) { $('ucAngIn').value = angleInput(shown, st.mode); $('ucAngIn').classList.remove('bad'); }
       root.querySelectorAll('#ucModes button').forEach((b) => b.classList.toggle('on', b.dataset.mode === st.mode));
       root.querySelectorAll('#ucPresets button').forEach((b) => b.classList.toggle('on', Math.abs(+b.dataset.deg - shown) < 0.5));
       void v;
@@ -251,6 +316,8 @@
       const c = e.target.closest('[data-copy]');
       if (c) { hooks.copy(c.dataset.copy, 'Value'); return; }
       if (e.target.closest('#ucCopyVec')) { const v = values(st.deg); hooks.copy(`<${f3(v.cos)}, ${f3(v.sin)}>`, 'Unit vector'); return; }
+      if (e.target.closest('#ucCopySvg')) { hooks.copy(exportSvg(what()), 'Unit circle SVG'); return; }
+      if (e.target.closest('#ucInsert')) { if (hooks.insert) hooks.insert(exportSvg(what())); return; }
       if (e.target.closest('#ucPlay')) { timer ? stop() : play(); }
     });
     function play() {
@@ -271,6 +338,19 @@
       $('ucPlay').innerHTML = '&#9654; Play';
       hooks.save();
     }
+    // typed angle: live while typing (invalid text is marked), committed on Enter / leaving the box, Esc restores
+    const angIn = $('ucAngIn');
+    angIn.addEventListener('input', () => {
+      const d = parseAngle(angIn.value, st.mode);
+      angIn.classList.toggle('bad', Number.isNaN(d));
+      if (!Number.isNaN(d)) { stop(); st.deg = d; render(); }
+    });
+    angIn.addEventListener('change', () => { const d = parseAngle(angIn.value, st.mode); if (!Number.isNaN(d)) { st.deg = d; hooks.save(); } angIn.value = angleInput(Math.min(360, wrap(st.deg) || (st.deg >= 360 ? 360 : 0)), st.mode); angIn.classList.remove('bad'); render(); });
+    angIn.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') { angIn.blur(); }
+      if (e.key === 'Escape') { angIn.value = angleInput(st.deg >= 360 ? 360 : wrap(st.deg), st.mode); angIn.classList.remove('bad'); angIn.blur(); }
+    });
     presets();
     render();
     return { render, stop, presets };

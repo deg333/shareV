@@ -94,7 +94,7 @@
       </section>
 
       <section id="viewTrig" hidden></section>`;
-    if (window.UnitCircle && window.UnitCircle.mount) uc = window.UnitCircle.mount($('viewTrig'), st.trig, { save, copy });
+    if (window.UnitCircle && window.UnitCircle.mount) uc = window.UnitCircle.mount($('viewTrig'), st.trig, { save, copy, insert: (svg) => window.__insertSvg && window.__insertSvg(svg, 'Unit circle') });
     wireCalc();
     wireConv();
     syncCalc();

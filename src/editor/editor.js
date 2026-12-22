@@ -126,30 +126,35 @@ function dimText(s, g) {
 function dimSvg(s, hit) {
   const g = dimGeom(s);
   if (g.len < 1.5) return '';
-  const col = s.stroke, sw = s.sw, L = s.hz || 14, sgn = g.off >= 0 ? 1 : -1, hw = L * 0.19;
-  const stk = `stroke="${col}" stroke-width="${sw}" stroke-linecap="round"`;
-  const line = (x1, y1, x2, y2) => `<line x1="${num(x1)}" y1="${num(y1)}" x2="${num(x2)}" y2="${num(y2)}" ${stk}/>`;
-  const head = (tx, ty, ux, uy) => { // filled arrow head with its tip at (tx,ty) pointing along (ux,uy)
-    const bx = tx - ux * L, by = ty - uy * L;
-    return `<path d="M${num(tx)} ${num(ty)}L${num(bx - uy * hw)} ${num(by + ux * hw)}L${num(bx + uy * hw)} ${num(by - ux * hw)}Z" fill="${col}" stroke="${col}" stroke-width="1" stroke-linejoin="round"/>`;
-  };
-  let out = '';
-  // extension lines: start a little away from the measured point and run a bit past the dimension line
-  if (Math.abs(g.off) > 6) {
-    const e1 = (px, py, qx, qy) => line(px + g.nx * 4 * sgn, py + g.ny * 4 * sgn, qx + g.nx * 7 * sgn, qy + g.ny * 7 * sgn);
-    out += e1(s.x1, s.y1, g.a2.x, g.a2.y) + e1(s.x2, s.y2, g.b2.x, g.b2.y);
-  }
+  const L = s.hz || 14, sgn = g.off >= 0 ? 1 : -1, hw = L * 0.19, ol = Math.max(0, +s.ol || 0), olc = s.olc || '#ffffff';
   const t = dimText(s, g);
   const tight = g.len < 2 * L + t.w + 6; // not enough room inside: arrows go outside, pointing in
-  out += line(g.a2.x, g.a2.y, g.b2.x, g.b2.y);
-  if (!tight) out += head(g.a2.x, g.a2.y, -g.ux, -g.uy) + head(g.b2.x, g.b2.y, g.ux, g.uy);
-  else {
-    out += head(g.a2.x, g.a2.y, g.ux, g.uy) + head(g.b2.x, g.b2.y, -g.ux, -g.uy);
-    out += line(g.a2.x - g.ux * L, g.a2.y - g.uy * L, g.a2.x - g.ux * L * 2.2, g.a2.y - g.uy * L * 2.2) + line(g.b2.x + g.ux * L, g.b2.y + g.uy * L, g.b2.x + g.ux * L * 2.2, g.b2.y + g.uy * L * 2.2);
-  }
-  const halo = lumaOf(s.tc) > 0.55 ? '#000000' : '#ffffff';
+  /** all lines and arrow heads in one colour / width; drawn twice when there is an outline (outline layer first, wider) */
+  const body = (col, sw, hsw) => {
+    const stk = `stroke="${col}" stroke-width="${num(sw)}" stroke-linecap="round"`;
+    const line = (x1, y1, x2, y2) => `<line x1="${num(x1)}" y1="${num(y1)}" x2="${num(x2)}" y2="${num(y2)}" ${stk}/>`;
+    const head = (tx, ty, ux, uy) => { // filled arrow head with its tip at (tx,ty) pointing along (ux,uy)
+      const bx = tx - ux * L, by = ty - uy * L;
+      return `<path d="M${num(tx)} ${num(ty)}L${num(bx - uy * hw)} ${num(by + ux * hw)}L${num(bx + uy * hw)} ${num(by - ux * hw)}Z" fill="${col}" stroke="${col}" stroke-width="${num(hsw)}" stroke-linejoin="round"/>`;
+    };
+    let o = '';
+    // extension lines: start a little away from the measured point and run a bit past the dimension line
+    if (Math.abs(g.off) > 6) {
+      const e1 = (px, py, qx, qy) => line(px + g.nx * 4 * sgn, py + g.ny * 4 * sgn, qx + g.nx * 7 * sgn, qy + g.ny * 7 * sgn);
+      o += e1(s.x1, s.y1, g.a2.x, g.a2.y) + e1(s.x2, s.y2, g.b2.x, g.b2.y);
+    }
+    o += line(g.a2.x, g.a2.y, g.b2.x, g.b2.y);
+    if (!tight) o += head(g.a2.x, g.a2.y, -g.ux, -g.uy) + head(g.b2.x, g.b2.y, g.ux, g.uy);
+    else {
+      o += head(g.a2.x, g.a2.y, g.ux, g.uy) + head(g.b2.x, g.b2.y, -g.ux, -g.uy);
+      o += line(g.a2.x - g.ux * L, g.a2.y - g.uy * L, g.a2.x - g.ux * L * 2.2, g.a2.y - g.uy * L * 2.2) + line(g.b2.x + g.ux * L, g.b2.y + g.uy * L, g.b2.x + g.ux * L * 2.2, g.b2.y + g.uy * L * 2.2);
+    }
+    return o;
+  };
+  let out = (ol > 0 ? body(olc, s.sw + 2 * ol, 1 + 2 * ol) : '') + body(s.stroke, s.sw, 1);
+  const halo = ol > 0 ? olc : lumaOf(s.tc) > 0.55 ? '#000000' : '#ffffff';
   if (!s._editing) {
-    out += `<text x="${num(t.mx)}" y="${num(t.my - 5)}" transform="rotate(${num(t.rot)} ${num(t.mx)} ${num(t.my)})" text-anchor="middle" font-family="${esc(FONT)}" font-size="${s.size}" fill="${s.tc}"${opAttr('fill-opacity', s.ta)} stroke="${halo}" stroke-opacity=".75" stroke-width="3" stroke-linejoin="round" paint-order="stroke" xml:space="preserve">${esc(dimLabel(s))}</text>`;
+    out += `<text x="${num(t.mx)}" y="${num(t.my - 5)}" transform="rotate(${num(t.rot)} ${num(t.mx)} ${num(t.my)})" text-anchor="middle" font-family="${esc(FONT)}" font-size="${s.size}" fill="${s.tc}"${opAttr('fill-opacity', s.ta)} stroke="${halo}" stroke-opacity="${ol > 0 ? 1 : 0.75}" stroke-width="${3 + ol}" stroke-linejoin="round" paint-order="stroke" xml:space="preserve">${esc(dimLabel(s))}</text>`;
   }
   const inner = (s.sa ?? 1) < 1 ? `<g opacity="${num(s.sa)}">${out}</g>` : out;
   if (!hit) return inner;
@@ -403,6 +408,25 @@ function addEmoji(id, name, raw, group, extra = {}) {
   emojiLib.set(id, item);
   return item;
 }
+/** Put any SVG markup on the current screenshot as a movable, resizable object (it travels inside the saved file like a custom emoji). */
+function insertSvgShape(text, name) {
+  if (!state.loaded) { flash('Open or capture a screenshot first, then paste the SVG'); return false; }
+  const root = sanitizeEmoji(text);
+  if (!root) { flash('That is not a usable SVG'); return false; }
+  let hsh = 5381; for (let i = 0; i < text.length; i++) hsh = ((hsh * 33) ^ text.charCodeAt(i)) >>> 0;
+  const key = 'd:' + hsh.toString(16);
+  if (!emojiLib.has(key)) addEmoji(key, name || 'pasted SVG', text, 'doc');
+  const vb = root.getAttribute('viewBox').split(' ').map(Number);
+  const w = clamp(vb[2], 120, Math.max(160, state.w * 0.45)), h = w * (vb[3] / vb[2]);
+  const pre = snapshot();
+  const s = { id: state.nextId++, type: 'emoji', sa: 1, fa: 1, ta: 1, x: Math.round((state.w - w) / 2), y: Math.round((state.h - h) / 2), w: Math.round(w), h: Math.round(h), key };
+  state.shapes.push(s);
+  setTool('select'); state.sel = s.id;
+  pushUndo(pre); render(); syncProps();
+  flash((name || 'SVG') + ' placed - drag to move, handles to resize');
+  return true;
+}
+window.__insertSvg = insertSvgShape;
 function rootOf(item) {
   if (!item.root && !item.bad) {
     item.root = sanitizeEmoji(item.raw);
@@ -627,7 +651,7 @@ function fit() {
 // A .svg file the user opens is untrusted input: its embedded shape list ends up in innerHTML attribute templates,
 // so every value is forced back into the shape it should have (known type, finite numbers, plain colours, text as text).
 const SHAPE_TYPES = new Set(['rect', 'ellipse', 'line', 'arrow', 'pen', 'bezier', 'text', 'textbox', 'balloon', 'highlight', 'blur', 'pixelate', 'step', 'emoji', 'ocr', 'dim']);
-const NUM_KEYS = ['off', 'id', 'x', 'y', 'w', 'h', 'x1', 'y1', 'x2', 'y2', 'tx', 'ty', 'size', 'sw', 'sa', 'fa', 'ta', 'shz', 'hz', 'amt', 'n', 'cx', 'cy'];
+const NUM_KEYS = ['ol', 'off', 'id', 'x', 'y', 'w', 'h', 'x1', 'y1', 'x2', 'y2', 'tx', 'ty', 'size', 'sw', 'sa', 'fa', 'ta', 'shz', 'hz', 'amt', 'n', 'cx', 'cy'];
 const COLOR_RE = /^(#[0-9a-fA-F]{3,8}|none|[a-zA-Z]{3,20}|rgba?\(\s*[\d.]+%?\s*(,\s*[\d.]+%?\s*){2,3}\))$/;
 function cleanShapes(list) {
   if (!Array.isArray(list)) return [];
@@ -640,7 +664,7 @@ function cleanShapes(list) {
       if (k.startsWith('_')) continue;
       if (k === 'type') { s.type = raw.type; continue; } // keeps the key order of the file
       if (NUM_KEYS.includes(k)) s[k] = fin(v);
-      else if (k === 'stroke' || k === 'fill' || k === 'tc') s[k] = typeof v === 'string' && COLOR_RE.test(v) ? v : '#ff0000';
+      else if (k === 'stroke' || k === 'fill' || k === 'tc' || k === 'olc') s[k] = typeof v === 'string' && COLOR_RE.test(v) ? v : '#ff0000';
       else if (k === 'text' || k === 'key' || k === 'label') s[k] = String(v).slice(0, 20000);
       else if (k === 'al') s[k] = ALIGN[v] ? v : 'left';
       else if (typeof v === 'boolean') s[k] = v;
@@ -756,7 +780,7 @@ const DEFAULT_OPTS = {
   emoji: { size: 96, key: DEFAULT_EMOJI },
   blur: { amt: 12 },
   pixelate: { amt: 12 },
-  dim: { stroke: RED, sw: 2, tc: RED, size: 20, hz: 14, off: 36 },
+  dim: { stroke: RED, sw: 2, tc: RED, size: 20, hz: 14, off: 36, ol: 0, olc: WHITE },
   step: { fill: RED, tc: WHITE, size: 36, stroke: WHITE, sw: 0 }, // numbered red circle
 };
 const OPTS_KEY = 'sharev.toolopts.v1';
@@ -806,13 +830,13 @@ const P = {
   width: $('pWidth'), size: $('pSize'), bold: $('pBold'), align: $('pAlign'),
   strokeA: $('pStrokeA'), fillA: $('pFillA'), textA: $('pTextA'),
   headStart: $('pHeadStart'), headEnd: $('pHeadEnd'), headSize: $('pHeadSize'), num: $('pNum'),
-  dimLen: $('pDimLen'), dimPpu: $('pDimPpu'), dimUnit: $('pDimUnit'), dimDec: $('pDimDec'),
+  dimOl: $('pDimOl'), dimOlC: $('pDimOlC'), dimLen: $('pDimLen'), dimPpu: $('pDimPpu'), dimUnit: $('pDimUnit'), dimDec: $('pDimDec'),
   amount: $('pAmount'), shadow: $('pShadow'), shadowSize: $('pShadowSize'),
 };
 const KEYMAP = {
   stroke: 'stroke', fill: 'fill', fillOn: 'fillOn', text: 'tc', width: 'sw', size: 'size', bold: 'bold', align: 'al',
   strokeA: 'sa', fillA: 'fa', textA: 'ta', headStart: 'hs', headEnd: 'he', headSize: 'hz',
-  amount: 'amt', shadow: 'sh', shadowSize: 'shz',
+  amount: 'amt', shadow: 'sh', shadowSize: 'shz', dimOl: 'ol', dimOlC: 'olc',
 };
 const LINEY = ['stroke', 'width', 'headStart', 'headEnd', 'headSize'];
 const BOXY = ['stroke', 'fill', 'fillOn', 'text', 'width', 'size', 'bold', 'align'];
@@ -821,7 +845,7 @@ const RELEVANT = {
   line: LINEY, arrow: LINEY, pen: LINEY, bezier: [...LINEY, 'fill', 'fillOn'],
   text: ['text', 'stroke', 'width', 'size', 'bold', 'align'], textbox: BOXY, balloon: BOXY, highlight: ['stroke', 'fill', 'width'],
   step: ['fill', 'text', 'stroke', 'width', 'size', 'num'],
-  dim: ['stroke', 'width', 'text', 'size', 'headSize', 'dimLen', 'dimPpu', 'dimUnit', 'dimDec'],
+  dim: ['stroke', 'width', 'text', 'size', 'headSize', 'dimOl', 'dimOlC', 'dimLen', 'dimPpu', 'dimUnit', 'dimDec'],
   blur: ['amount'], pixelate: ['amount'], ocr: [], emoji: ['size', 'emoji'],
 };
 for (const k of Object.keys(RELEVANT)) if (SHADOWY.has(k)) RELEVANT[k] = [...RELEVANT[k], 'shadow', 'shadowSize'];
@@ -870,7 +894,7 @@ function loadOpts(type) {
   if ('sw' in o) P.width.value = o.sw;
   if ('size' in o) P.size.value = o.size;
   if ('bold' in o) P.bold.checked = o.bold;
-  if (type === 'dim' && 'hz' in o) P.headSize.value = o.hz;
+  if (type === 'dim') { P.headSize.value = o.hz; P.dimOl.value = o.ol || 0; P.dimOlC.value = o.olc || '#ffffff'; }
   P.align.value = o.al || 'left';
   P.strokeA.value = Math.round((o.sa ?? 1) * 100);
   P.fillA.value = Math.round((o.fa ?? 1) * 100);
@@ -897,7 +921,7 @@ function syncProps() {
     if ('amt' in s) P.amount.value = s.amt;
     if (s.type === 'emoji') P.size.value = Math.round(s.w);
     if (SHADOWY.has(s.type)) { P.shadow.checked = !!s.sh; P.shadowSize.value = s.shz || 4; }
-    if (s.type === 'dim') P.headSize.value = s.hz || 14;
+    if (s.type === 'dim') { P.headSize.value = s.hz || 14; P.dimOl.value = s.ol || 0; P.dimOlC.value = s.olc || '#ffffff'; }
     if (HEADY.has(s.type)) { P.headStart.checked = headOn(s, false); P.headEnd.checked = headOn(s, true); P.headSize.value = Math.round(headLen(s)); }
   }
   updateControls();
@@ -910,7 +934,7 @@ function onProp(key) {
     if (key === 'dimLen' || key === 'dimPpu' || key === 'dimUnit' || key === 'dimDec') { dimDoc(key, el); return; }
     if (key === 'num' && state.tool === 'step') { state.stepOverride = Math.max(0, Math.round(+el.value || 0)); return; }
     const isAlpha = /A$/.test(key) && key !== 'fillOn';
-    const store = isAlpha ? clamp((+v || 0) / 100, 0, 1) : ['width', 'size', 'headSize', 'amount', 'shadowSize'].includes(key) ? +v || 0 : v;
+    const store = isAlpha ? clamp((+v || 0) / 100, 0, 1) : ['width', 'size', 'headSize', 'amount', 'shadowSize', 'dimOl'].includes(key) ? +v || 0 : v;
     if (isAlpha) el.title = el.title.replace(/ \d+%$/, '') + ` ${Math.round(store * 100)}%`;
     // remember the value for the tool (or the selected shape's tool) it belongs to
     const ctx = ctxType();
@@ -969,6 +993,8 @@ function applyProp(s, key, v, store) {
       case 'textA': s.ta = store; break;
       case 'headStart': if (HEADY.has(s.type)) s.hs = v; break;
       case 'headEnd': if (HEADY.has(s.type)) s.he = v; break;
+      case 'dimOl': if (s.type === 'dim') s.ol = clamp(+v || 0, 0, 20); break;
+      case 'dimOlC': if (s.type === 'dim') s.olc = v; break;
       case 'headSize': if (HEADY.has(s.type)) s.hz = clamp(+v || 20, 4, 200); else if (s.type === 'dim') s.hz = clamp(+v || 14, 4, 200); break;
     }
   }
@@ -2070,7 +2096,11 @@ addEventListener('keydown', (e) => {
 addEventListener('paste', (e) => {
   if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') return;
   const item = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith('image/'));
-  if (!item) return;
+  if (!item) { // SVG source on the clipboard (e.g. "Copy SVG" in the unit circle tab): place it on the screenshot
+    const txt = e.clipboardData && e.clipboardData.getData('text/plain');
+    if (txt && /^\s*(<\?xml[^>]*>\s*)?<svg[\s>]/i.test(txt)) { e.preventDefault(); insertSvgShape(txt, 'Pasted SVG'); }
+    return;
+  }
   const r = new FileReader();
   r.onload = () => guard(() => loadImage(r.result, 'clipboard'));
   r.readAsDataURL(item.getAsFile());
