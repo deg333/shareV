@@ -590,6 +590,17 @@ async fn editor_state(app: AppHandle, window: WebviewWindow, empty: bool) {
     }
 }
 
+/// Safety net against a new capture replacing work: a window that already shows a picture hands the capture it was sent
+/// to a brand-new window instead of loading it over its own content.
+#[tauri::command]
+async fn editor_overflow(app: AppHandle, window: WebviewWindow, data_url: String) {
+    if let Some(e) = shared(&app).editors.lock().unwrap().get_mut(window.label()) {
+        e.empty = false; // it is busy; never pick it as the blank window again
+    }
+    build_editor(&app, Some(data_url), true);
+    spawn_spare_editor(&app);
+}
+
 #[tauri::command]
 async fn editor_title(window: WebviewWindow, title: String) {
     let _ = window.set_title(&title);
@@ -1286,7 +1297,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            capture, editor_init, editor_state, editor_title, save_svg, export_png, copy_png, open_file,
+            capture, editor_init, editor_state, editor_overflow, editor_title, save_svg, export_png, copy_png, open_file,
             open_folder, overlay_init, overlay_ready, overlay_done, ui_load, ui_save, ui_export, ui_import, ocr, copy_text, save_text_file, get_save_settings, set_save_settings, preview_save_path, pick_folder, get_hotkeys, get_capture_opts, set_capture_opts, emoji_list, emoji_save, emoji_delete, emoji_import
         ])
         .setup(|app| {

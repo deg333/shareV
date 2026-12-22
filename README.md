@@ -193,3 +193,6 @@ Click two points (or drag) to measure between them: ShareV draws the extension l
 - **Dimension outline:** `Outline` (width, 0 = none) and a colour in the options bar draw a contrasting layer under the dimension lines, arrows and label so they stay readable on any background.
 - **Unit circle → screenshot:** in the Unit circle tab, `Copy SVG` copies the picture (circle, or circle + curves, with a caption of θ / sin / cos / tan) as SVG text. `Ctrl+V` in the editor (or the `Insert` button) places it on the current screenshot as a movable, resizable object that is saved inside the file. Any SVG text on the clipboard can be pasted this way.
 - **Typed angle:** the Angle box accepts up to 3 decimals in the current unit, or `45deg`, `0.5rad`, `pi/6`, `3pi/2`, `tau/8`, `2*(15+15)`. Invalid text is marked red; Esc restores the value.
+
+## Captures never replace an open picture
+A new capture is handed to a blank editor window, or to a new one. If a window that already shows a picture is ever sent a capture (a race between "this window is blank" bookkeeping and the page loading), it passes the capture to a new window instead of loading it over its own content.

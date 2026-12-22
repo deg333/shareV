@@ -2122,8 +2122,13 @@ updateButtons();
 if (window.api.loadUi) {
   window.api.loadUi().then((txt) => { if (txt) applySettings(JSON.parse(txt)); }).catch(() => {});
 }
-window.api.onLoad((p) => guard(() => loadImage(p.dataURL)));
-window.api.init().then((p) => { if (p) guard(() => loadImage(p.dataURL)); else window.api.setEmpty(true); });
+// A capture sent to a window that already shows a picture must never replace it: it goes to a new window instead.
+window.api.onLoad((p) => {
+  if (state.loaded && window.api.overflow) { window.api.setEmpty(false); window.api.overflow(p.dataURL); return; }
+  guard(() => loadImage(p.dataURL));
+});
+// (a window starts out "empty" on the Rust side already; telling it so again here could overwrite a capture that arrived meanwhile)
+window.api.init().then((p) => { if (p && !state.loaded) guard(() => loadImage(p.dataURL)); });
 
 // exposed for tests
 window.__sharev = { buildSvg, renderPng, loadSvgText, loadImage, setTool };

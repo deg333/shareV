@@ -10,6 +10,7 @@
     init: () => invoke('editor_init'),
     onLoad: (cb) => listen('editor-load', (e) => cb(e.payload)),
     setEmpty: (empty) => invoke('editor_state', { empty }),
+    overflow: (dataURL) => invoke('editor_overflow', { dataUrl: dataURL }),
     setTitle: (title) => invoke('editor_title', { title }),
     saveSvg: (svg, saveAs) => invoke('save_svg', { svg, saveAs: !!saveAs }),
     exportPng: (dataUrl) => invoke('export_png', { dataUrl }),

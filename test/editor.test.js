@@ -17,7 +17,7 @@ const SHOT = process.env.SHOT; // optional screenshot path
   await page.addInitScript(() => {
     window.__saved = null;
     window.api = {
-      capture() {}, init: async () => null, onLoad() {}, setEmpty() {}, setTitle() {},
+      capture() {}, init: async () => null, onLoad(cb) { window.__onLoad = cb; }, overflow(u) { window.__overflowed = u; }, setEmpty() {}, setTitle() {},
       saveSvg: async (svg) => { window.__saved = svg; return '/tmp/x.svg'; },
       exportPng: async () => 'x.png', copyPng: async (d) => { window.__copied = d; return true; },
       openFile: async () => null, openFolder() {},
@@ -690,6 +690,14 @@ const SHOT = process.env.SHOT; // optional screenshot path
   await page.keyboard.press('F3');
   assert.ok(await page.locator('#sim').isVisible(), 'F3 opens it');
   await page.keyboard.press('F3');
+
+  // ---- a capture sent to a window that already shows a picture goes to a new window
+  {
+    const before = await page.evaluate(() => window.__state.bg);
+    await page.evaluate(() => { window.__overflowed = null; window.__onLoad({ dataURL: 'data:image/png;base64,AAAA' }); });
+    assert.strictEqual(await page.evaluate(() => window.__overflowed), 'data:image/png;base64,AAAA', 'handed to a new window');
+    assert.strictEqual(await page.evaluate(() => window.__state.bg), before, 'the open picture is untouched');
+  }
 
   // ---- dimension tool
   {
