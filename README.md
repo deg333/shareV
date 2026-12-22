@@ -183,3 +183,8 @@ Text, text box and balloon have a Left / Centre / Right selector in the options 
 
 ## Unit circle tab
 The calculator sidebar (F2) has a third tab, **Unit circle**: an interactive unit circle (drag the point, use the slider, preset angles, arrow keys, Shift = 15° steps, Play to spin it) with the sin, cos and tan segments, the sin / cos / tan curves with a cursor, readout cards (click to copy, exact values such as √2/2 for multiples of 30° and 45°) and the unit vector u = ⟨cos θ, sin θ⟩ with its components and |u| = 1. A switch shows angles in **degrees**, **radians** (multiples of π) or **tau** (τ = 2π, turns); the curve axis and presets follow. Colours match the simulator: sin teal, cos purple, tan gold, angle/vector orange.
+
+## Dimension tool (D)
+Click two points (or drag) to measure between them: ShareV draws the extension lines, the dimension line with arrow heads (they flip outside when the span is short) and a label that stays upright at any angle. Drag the round middle handle to move the dimension line closer or further away, drag the end handles to re-measure. Double-click (or Enter) edits the label text; clear it to go back to the measured value.
+
+**Scale:** the options bar has `Length` (the real length of the selected dimension), `px/unit`, a unit (px, mm, cm, m, km, in, ft, yd, mi) and decimals. Type the true length of one dimension to calibrate and every dimension follows, or set `px/unit` directly. The scale is saved inside the SVG.

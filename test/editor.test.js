@@ -691,6 +691,58 @@ const SHOT = process.env.SHOT; // optional screenshot path
   assert.ok(await page.locator('#sim').isVisible(), 'F3 opens it');
   await page.keyboard.press('F3');
 
+  // ---- dimension tool
+  {
+    await page.evaluate(() => { window.__state.shapes = []; window.__state.sel = null; });
+    await page.keyboard.press('Escape');
+    const zm = await page.evaluate(() => window.__state.zoom);
+    const bx = await page.locator('#svg').boundingBox();
+    const P2 = (x, y) => [bx.x + x * zm, bx.y + y * zm];
+    const dims = () => page.evaluate(() => window.__state.shapes.filter((s) => s.type === 'dim'));
+    await page.keyboard.press('d');
+    assert.ok(await page.locator('[data-tool=dim].on').count() === 1, 'D selects the dimension tool');
+    await page.mouse.move(...P2(100, 100)); await page.mouse.down(); await page.mouse.move(...P2(300, 100), { steps: 5 }); await page.mouse.up();
+    let d = (await dims())[0];
+    assert.ok(d && Math.abs(Math.hypot(d.x2 - d.x1, d.y2 - d.y1) - 200) < 3, 'drag creates a dimension');
+    let svg1 = await page.evaluate(() => window.__sharev.buildSvg());
+    assert.ok(/>200 px</.test(svg1), 'default label is the pixel length: ' + (svg1.match(/<text[^>]*>[^<]*px</g) || []).join('|'));
+    assert.ok((svg1.match(/<path d="M[^"]*Z" fill="#ff0000"/g) || []).length >= 2, 'two arrow heads');
+    // scale: 10 px per mm
+    await page.fill('#pDimPpu', '10'); await page.selectOption('#pDimUnit', 'mm');
+    svg1 = await page.evaluate(() => window.__sharev.buildSvg());
+    assert.ok(/>20 mm</.test(svg1), 'scale applies: 200 px / 10 = 20 mm');
+    // calibrate: this dimension is really 5 mm -> 40 px per mm
+    await page.fill('#pDimLen', '5');
+    assert.strictEqual(await page.evaluate(() => window.__state.scale.ppu), 40);
+    await page.selectOption('#pDimDec', '2');
+    assert.ok(/>5\.00 mm</.test(await page.evaluate(() => window.__sharev.buildSvg())), 'decimals');
+    // offset handle
+    const off0 = (await dims())[0].off;
+    const hnd = await page.locator('#ui [data-h="off"]').boundingBox();
+    await page.mouse.move(hnd.x + hnd.width / 2, hnd.y + hnd.height / 2); await page.mouse.down();
+    await page.mouse.move(hnd.x + hnd.width / 2, hnd.y + hnd.height / 2 + 30 * zm, { steps: 4 }); await page.mouse.up();
+    assert.ok(Math.abs((await dims())[0].off - off0) > 20, 'dragging the middle handle moves the dimension line');
+    // custom label by double-click
+    const lb = await page.locator('#ann [data-type=dim] polygon.hit').boundingBox();
+    await page.mouse.dblclick(lb.x + lb.width / 2, lb.y + lb.height / 2);
+    assert.ok(await page.locator('#edit').isVisible(), 'label editor opens ' + JSON.stringify(await page.evaluate(() => ({ hid: document.getElementById('edit').hidden, tool: window.__state.tool, sels: window.__state.sels }))) + JSON.stringify(lb));
+    await page.keyboard.type('\u00d820 H7'); await page.keyboard.press('Control+Enter');
+    assert.strictEqual((await dims())[0].label, '\u00d820 H7');
+    assert.ok((await page.evaluate(() => window.__sharev.buildSvg())).includes('\u00d820 H7'));
+    // save -> load keeps the scale
+    const saved = await page.evaluate(() => window.__sharev.buildSvg());
+    await page.evaluate(() => { window.__state.scale = { ppu: 1, unit: 'px', dec: 0 }; });
+    await page.evaluate((s) => window.__sharev.loadSvgText(s, 'dim.svg'), saved);
+    assert.deepStrictEqual(await page.evaluate(() => window.__state.scale), { ppu: 40, unit: 'mm', dec: 2 });
+    // click-click: two clicks make a dimension too
+    await page.keyboard.press('Escape'); await page.keyboard.press('d');
+    await page.mouse.click(...P2(100, 300)); await page.mouse.move(...P2(250, 340), { steps: 3 }); await page.mouse.click(...P2(250, 340));
+    assert.strictEqual((await dims()).length, 2, 'click + click creates a dimension');
+    await page.keyboard.press('Control+z');
+    assert.strictEqual((await dims()).length, 1, 'undo');
+    await page.evaluate(() => { window.__state.shapes = []; window.__state.sel = null; window.__state.scale = { ppu: 1, unit: 'px', dec: 0 }; });
+  }
+
   // ---- unit circle tab
   {
     await page.keyboard.press('F2');

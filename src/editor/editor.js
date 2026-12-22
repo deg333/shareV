@@ -17,6 +17,7 @@ const state = {
   w: 0, h: 0, bg: '', shapes: [], sels: [], marquee: null, tool: 'select', zoom: 1,
   get sel() { return this.sels.length ? this.sels[this.sels.length - 1] : null; }, // primary selection
   set sel(v) { this.sels = v == null ? [] : [v]; },
+  scale: { ppu: 1, unit: 'px', dec: 0 }, // dimension scale: image pixels per unit, unit text, decimals (saved in the file)
   undo: [], redo: [], nextId: 1, name: '', loaded: false, bz: null, bzHover: null, bzPre: '', stepOverride: null, bgCanvas: null, bakeFx: true,
 };
 window.__state = state; // handy for tests / debugging
@@ -66,6 +67,12 @@ function layout(s) {
 function bounds(s) {
   if (s.type === 'step') { const r = s.size / 2; return { x: s.x - r, y: s.y - r, w: s.size, h: s.size }; }
   if (BOX.has(s.type)) { layout(s); return { x: s.x, y: s.y, w: s.w, h: s.h }; }
+  if (s.type === 'dim') {
+    const g = dimGeom(s), t = dimText(s, g);
+    const xs = [s.x1, s.x2, g.a2.x, g.b2.x, ...t.corners.map((c) => c.x)], ys = [s.y1, s.y2, g.a2.y, g.b2.y, ...t.corners.map((c) => c.y)];
+    const x = Math.min(...xs), y = Math.min(...ys);
+    return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
+  }
   if (s.type === 'line' || s.type === 'arrow') {
     return { x: Math.min(s.x1, s.x2), y: Math.min(s.y1, s.y2), w: Math.abs(s.x2 - s.x1), h: Math.abs(s.y2 - s.y1) };
   }
@@ -93,6 +100,62 @@ function textEls(s, x, y, areaW) {
   const outline = s.type === 'text' && s.sw > 0 && s.stroke && s.stroke !== 'none'
     ? ` stroke="${s.stroke}"${opAttr('stroke-opacity', s.sa)} stroke-width="${s.sw * 2}" stroke-linejoin="round" paint-order="stroke"` : '';
   return `<text font-family="${esc(FONT)}" font-size="${s.size}"${s.bold ? ' font-weight="bold"' : ''} fill="${s.tc}"${anchor === 'start' ? '' : ` text-anchor="${anchor}"`}${opAttr('fill-opacity', s.ta)}${outline} xml:space="preserve">${tsp}</text>`;
+}
+
+// ------------------------------------------------------------------ dimensions (two points + offset dimension line with arrows and a label)
+const DIM_UNITS = ['px', 'mm', 'cm', 'm', 'km', 'in', 'ft', 'yd', 'mi'];
+function dimGeom(s) {
+  const dx = s.x2 - s.x1, dy = s.y2 - s.y1, len = Math.hypot(dx, dy);
+  const ux = len ? dx / len : 1, uy = len ? dy / len : 0, nx = -uy, ny = ux, off = Number.isFinite(s.off) ? s.off : 36;
+  return { len, ux, uy, nx, ny, off, a2: { x: s.x1 + nx * off, y: s.y1 + ny * off }, b2: { x: s.x2 + nx * off, y: s.y2 + ny * off } };
+}
+/** real-world length of a dimension (image pixels / pixels per unit) and its default label */
+const dimValue = (s) => dimGeom(s).len / (state.scale.ppu || 1);
+const dimAuto = (s) => `${dimValue(s).toFixed(state.scale.dec)} ${state.scale.unit}`;
+const dimLabel = (s) => (s.label && s.label.trim() ? s.label : dimAuto(s));
+const lumaOf = (hex) => { const m = /^#([0-9a-f]{6})$/i.exec(hex || ''); if (!m) return 0.5; const n = parseInt(m[1], 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255; };
+/** text frame: centre, rotation (kept upright, never upside-down) and the 4 corners of the label box */
+function dimText(s, g) {
+  const mx = (g.a2.x + g.b2.x) / 2, my = (g.a2.y + g.b2.y) / 2;
+  let rot = (Math.atan2(g.uy, g.ux) * 180) / Math.PI;
+  if (rot > 90 || rot <= -90) rot += rot > 0 ? -180 : 180;
+  const w = measure(dimLabel(s), s.size, false) + 8, r = (rot * Math.PI) / 180, c = Math.cos(r), sn = Math.sin(r);
+  const P = (u, v) => ({ x: mx + u * c - v * sn, y: my + u * sn + v * c }); // u along the text, v down in the text frame
+  return { mx, my, rot, w, corners: [P(-w / 2, -s.size * 1.15 - 3), P(w / 2, -s.size * 1.15 - 3), P(w / 2, 2), P(-w / 2, 2)] };
+}
+function dimSvg(s, hit) {
+  const g = dimGeom(s);
+  if (g.len < 1.5) return '';
+  const col = s.stroke, sw = s.sw, L = s.hz || 14, sgn = g.off >= 0 ? 1 : -1, hw = L * 0.19;
+  const stk = `stroke="${col}" stroke-width="${sw}" stroke-linecap="round"`;
+  const line = (x1, y1, x2, y2) => `<line x1="${num(x1)}" y1="${num(y1)}" x2="${num(x2)}" y2="${num(y2)}" ${stk}/>`;
+  const head = (tx, ty, ux, uy) => { // filled arrow head with its tip at (tx,ty) pointing along (ux,uy)
+    const bx = tx - ux * L, by = ty - uy * L;
+    return `<path d="M${num(tx)} ${num(ty)}L${num(bx - uy * hw)} ${num(by + ux * hw)}L${num(bx + uy * hw)} ${num(by - ux * hw)}Z" fill="${col}" stroke="${col}" stroke-width="1" stroke-linejoin="round"/>`;
+  };
+  let out = '';
+  // extension lines: start a little away from the measured point and run a bit past the dimension line
+  if (Math.abs(g.off) > 6) {
+    const e1 = (px, py, qx, qy) => line(px + g.nx * 4 * sgn, py + g.ny * 4 * sgn, qx + g.nx * 7 * sgn, qy + g.ny * 7 * sgn);
+    out += e1(s.x1, s.y1, g.a2.x, g.a2.y) + e1(s.x2, s.y2, g.b2.x, g.b2.y);
+  }
+  const t = dimText(s, g);
+  const tight = g.len < 2 * L + t.w + 6; // not enough room inside: arrows go outside, pointing in
+  out += line(g.a2.x, g.a2.y, g.b2.x, g.b2.y);
+  if (!tight) out += head(g.a2.x, g.a2.y, -g.ux, -g.uy) + head(g.b2.x, g.b2.y, g.ux, g.uy);
+  else {
+    out += head(g.a2.x, g.a2.y, g.ux, g.uy) + head(g.b2.x, g.b2.y, -g.ux, -g.uy);
+    out += line(g.a2.x - g.ux * L, g.a2.y - g.uy * L, g.a2.x - g.ux * L * 2.2, g.a2.y - g.uy * L * 2.2) + line(g.b2.x + g.ux * L, g.b2.y + g.uy * L, g.b2.x + g.ux * L * 2.2, g.b2.y + g.uy * L * 2.2);
+  }
+  const halo = lumaOf(s.tc) > 0.55 ? '#000000' : '#ffffff';
+  if (!s._editing) {
+    out += `<text x="${num(t.mx)}" y="${num(t.my - 5)}" transform="rotate(${num(t.rot)} ${num(t.mx)} ${num(t.my)})" text-anchor="middle" font-family="${esc(FONT)}" font-size="${s.size}" fill="${s.tc}"${opAttr('fill-opacity', s.ta)} stroke="${halo}" stroke-opacity=".75" stroke-width="3" stroke-linejoin="round" paint-order="stroke" xml:space="preserve">${esc(dimLabel(s))}</text>`;
+  }
+  const inner = (s.sa ?? 1) < 1 ? `<g opacity="${num(s.sa)}">${out}</g>` : out;
+  if (!hit) return inner;
+  const pts = [[s.x1, s.y1, g.a2.x, g.a2.y], [s.x2, s.y2, g.b2.x, g.b2.y], [g.a2.x, g.a2.y, g.b2.x, g.b2.y]].map((q) => `<line class="hit" x1="${num(q[0])}" y1="${num(q[1])}" x2="${num(q[2])}" y2="${num(q[3])}" stroke="transparent" stroke-width="12"/>`).join('');
+  const poly = `<polygon class="hit" points="${t.corners.map((c) => num(c.x) + ',' + num(c.y)).join(' ')}" fill="transparent"/>`;
+  return pts + poly + inner;
 }
 
 function balloonPath(s) {
@@ -270,6 +333,8 @@ function shapeInner(s, hit) {
       return `<ellipse cx="${num(s.x + s.w / 2)}" cy="${num(s.y + s.h / 2)}" rx="${num(s.w / 2)}" ry="${num(s.h / 2)}" ${st}/>`;
     case 'line': case 'arrow': case 'pen': case 'bezier':
       return strokeShape(s, hit);
+    case 'dim':
+      return dimSvg(s, hit);
     case 'text': {
       layout(s);
       const t = textEls(s, s.x, s.y);
@@ -462,7 +527,7 @@ function buildSvg() {
   const kept = bake ? all.filter((s) => !FX.has(s.type)) : all;
   const used = {};
   for (const s of kept) if (s.type === 'emoji') { const it = emojiLib.get(s.key); if (it && it.group !== 'blob' && !used[s.key]) used[s.key] = emojiText(it); }
-  const meta = JSON.stringify({ version: 1, w, h, shapes: kept, ...(Object.keys(used).length ? { emoji: used } : {}) });
+  const meta = JSON.stringify({ version: 1, w, h, shapes: kept, scale: state.scale, ...(Object.keys(used).length ? { emoji: used } : {}) });
   const others = state.shapes.filter((s) => !FX.has(s.type));
   return `<?xml version="1.0" encoding="UTF-8"?>\n` +
     `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">\n` +
@@ -475,6 +540,7 @@ function buildSvg() {
 
 // ------------------------------------------------------------------ rendering
 function render() {
+  syncDimFields();
   $('defs').innerHTML = shadowDefs();
   $('fx').innerHTML = state.shapes.filter((s) => FX.has(s.type)).map((s) => shapeSvg(s, true)).join('');
   ann.innerHTML = state.shapes.filter((s) => !FX.has(s.type)).map((s) => shapeSvg(s, true)).join('');
@@ -482,9 +548,10 @@ function render() {
   updateButtons();
 }
 
-const HANDLE_CURSOR = { nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize', n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize', p1: 'move', p2: 'move', tail: 'move' };
+const HANDLE_CURSOR = { nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize', n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize', p1: 'move', p2: 'move', off: 'move', tail: 'move' };
 function handlePoints(s) {
   if (s.type === 'line' || s.type === 'arrow') return { p1: [s.x1, s.y1], p2: [s.x2, s.y2] };
+  if (s.type === 'dim') { const g = dimGeom(s); return { p1: [s.x1, s.y1], p2: [s.x2, s.y2], off: [(g.a2.x + g.b2.x) / 2, (g.a2.y + g.b2.y) / 2] }; }
   if (!BOX.has(s.type)) return {};
   const { x, y, w, h } = bounds(s);
   const hp = { nw: [x, y], n: [x + w / 2, y], ne: [x + w, y], e: [x + w, y + h / 2], se: [x + w, y + h], s: [x + w / 2, y + h], sw: [x, y + h], w: [x, y + h / 2] };
@@ -559,8 +626,8 @@ function fit() {
 
 // A .svg file the user opens is untrusted input: its embedded shape list ends up in innerHTML attribute templates,
 // so every value is forced back into the shape it should have (known type, finite numbers, plain colours, text as text).
-const SHAPE_TYPES = new Set(['rect', 'ellipse', 'line', 'arrow', 'pen', 'bezier', 'text', 'textbox', 'balloon', 'highlight', 'blur', 'pixelate', 'step', 'emoji', 'ocr']);
-const NUM_KEYS = ['id', 'x', 'y', 'w', 'h', 'x1', 'y1', 'x2', 'y2', 'tx', 'ty', 'size', 'sw', 'sa', 'fa', 'ta', 'shz', 'hz', 'amt', 'n', 'cx', 'cy'];
+const SHAPE_TYPES = new Set(['rect', 'ellipse', 'line', 'arrow', 'pen', 'bezier', 'text', 'textbox', 'balloon', 'highlight', 'blur', 'pixelate', 'step', 'emoji', 'ocr', 'dim']);
+const NUM_KEYS = ['off', 'id', 'x', 'y', 'w', 'h', 'x1', 'y1', 'x2', 'y2', 'tx', 'ty', 'size', 'sw', 'sa', 'fa', 'ta', 'shz', 'hz', 'amt', 'n', 'cx', 'cy'];
 const COLOR_RE = /^(#[0-9a-fA-F]{3,8}|none|[a-zA-Z]{3,20}|rgba?\(\s*[\d.]+%?\s*(,\s*[\d.]+%?\s*){2,3}\))$/;
 function cleanShapes(list) {
   if (!Array.isArray(list)) return [];
@@ -574,7 +641,7 @@ function cleanShapes(list) {
       if (k === 'type') { s.type = raw.type; continue; } // keeps the key order of the file
       if (NUM_KEYS.includes(k)) s[k] = fin(v);
       else if (k === 'stroke' || k === 'fill' || k === 'tc') s[k] = typeof v === 'string' && COLOR_RE.test(v) ? v : '#ff0000';
-      else if (k === 'text' || k === 'key') s[k] = String(v).slice(0, 20000);
+      else if (k === 'text' || k === 'key' || k === 'label') s[k] = String(v).slice(0, 20000);
       else if (k === 'al') s[k] = ALIGN[v] ? v : 'left';
       else if (typeof v === 'boolean') s[k] = v;
       else if (k === 'pts' && Array.isArray(v)) s[k] = v.slice(0, 100000).map((p) => [fin(p && p[0]), fin(p && p[1])]);
@@ -585,11 +652,13 @@ function cleanShapes(list) {
   }
   return out;
 }
-function loadDoc({ bg, w, h, shapes }, name) {
+function loadDoc({ bg, w, h, shapes, scale }, name) {
   if (typeof bg !== 'string' || !/^data:image\//i.test(bg)) throw new Error('This file has no embedded screenshot');
   w = Math.min(Math.max(1, Math.round(+w) || 1), 32000); h = Math.min(Math.max(1, Math.round(+h) || 1), 32000);
   state.bg = bg; state.w = w; state.h = h;
   state.shapes = cleanShapes(shapes);
+  const sc = scale && typeof scale === 'object' ? scale : {};
+  state.scale = { ppu: Number.isFinite(+sc.ppu) && +sc.ppu > 0 ? +sc.ppu : 1, unit: DIM_UNITS.includes(sc.unit) ? sc.unit : 'px', dec: [0, 1, 2, 3, 4].includes(sc.dec) ? sc.dec : 0 };
   state.nextId = state.shapes.reduce((m, s) => Math.max(m, s.id), 0) + 1;
   state.sel = null; state.undo = []; state.redo = []; state.loaded = true; state.name = name || '';
   svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
@@ -627,7 +696,7 @@ async function loadSvgText(text, name) {
       if (typeof text === 'string' && text.length < 1000000 && !emojiLib.has(id)) addEmoji(id, 'embedded emoji', text, 'doc');
     }
     const href = bgEl.getAttribute('xlink:href') || bgEl.getAttribute('href');
-    loadDoc({ bg: href, w: d.w, h: d.h, shapes: d.shapes }, name);
+    loadDoc({ bg: href, w: d.w, h: d.h, shapes: d.shapes, scale: d.scale }, name);
     return;
   }
   // a foreign SVG: use it as a flat background
@@ -687,6 +756,7 @@ const DEFAULT_OPTS = {
   emoji: { size: 96, key: DEFAULT_EMOJI },
   blur: { amt: 12 },
   pixelate: { amt: 12 },
+  dim: { stroke: RED, sw: 2, tc: RED, size: 20, hz: 14, off: 36 },
   step: { fill: RED, tc: WHITE, size: 36, stroke: WHITE, sw: 0 }, // numbered red circle
 };
 const OPTS_KEY = 'sharev.toolopts.v1';
@@ -736,6 +806,7 @@ const P = {
   width: $('pWidth'), size: $('pSize'), bold: $('pBold'), align: $('pAlign'),
   strokeA: $('pStrokeA'), fillA: $('pFillA'), textA: $('pTextA'),
   headStart: $('pHeadStart'), headEnd: $('pHeadEnd'), headSize: $('pHeadSize'), num: $('pNum'),
+  dimLen: $('pDimLen'), dimPpu: $('pDimPpu'), dimUnit: $('pDimUnit'), dimDec: $('pDimDec'),
   amount: $('pAmount'), shadow: $('pShadow'), shadowSize: $('pShadowSize'),
 };
 const KEYMAP = {
@@ -750,6 +821,7 @@ const RELEVANT = {
   line: LINEY, arrow: LINEY, pen: LINEY, bezier: [...LINEY, 'fill', 'fillOn'],
   text: ['text', 'stroke', 'width', 'size', 'bold', 'align'], textbox: BOXY, balloon: BOXY, highlight: ['stroke', 'fill', 'width'],
   step: ['fill', 'text', 'stroke', 'width', 'size', 'num'],
+  dim: ['stroke', 'width', 'text', 'size', 'headSize', 'dimLen', 'dimPpu', 'dimUnit', 'dimDec'],
   blur: ['amount'], pixelate: ['amount'], ocr: [], emoji: ['size', 'emoji'],
 };
 for (const k of Object.keys(RELEVANT)) if (SHADOWY.has(k)) RELEVANT[k] = [...RELEVANT[k], 'shadow', 'shadowSize'];
@@ -798,6 +870,7 @@ function loadOpts(type) {
   if ('sw' in o) P.width.value = o.sw;
   if ('size' in o) P.size.value = o.size;
   if ('bold' in o) P.bold.checked = o.bold;
+  if (type === 'dim' && 'hz' in o) P.headSize.value = o.hz;
   P.align.value = o.al || 'left';
   P.strokeA.value = Math.round((o.sa ?? 1) * 100);
   P.fillA.value = Math.round((o.fa ?? 1) * 100);
@@ -824,6 +897,7 @@ function syncProps() {
     if ('amt' in s) P.amount.value = s.amt;
     if (s.type === 'emoji') P.size.value = Math.round(s.w);
     if (SHADOWY.has(s.type)) { P.shadow.checked = !!s.sh; P.shadowSize.value = s.shz || 4; }
+    if (s.type === 'dim') P.headSize.value = s.hz || 14;
     if (HEADY.has(s.type)) { P.headStart.checked = headOn(s, false); P.headEnd.checked = headOn(s, true); P.headSize.value = Math.round(headLen(s)); }
   }
   updateControls();
@@ -833,6 +907,7 @@ function onProp(key) {
   return () => {
     const el = P[key];
     const v = el.type === 'checkbox' ? el.checked : el.value;
+    if (key === 'dimLen' || key === 'dimPpu' || key === 'dimUnit' || key === 'dimDec') { dimDoc(key, el); return; }
     if (key === 'num' && state.tool === 'step') { state.stepOverride = Math.max(0, Math.round(+el.value || 0)); return; }
     const isAlpha = /A$/.test(key) && key !== 'fillOn';
     const store = isAlpha ? clamp((+v || 0) / 100, 0, 1) : ['width', 'size', 'headSize', 'amount', 'shadowSize'].includes(key) ? +v || 0 : v;
@@ -850,13 +925,34 @@ function onProp(key) {
     render();
   };
 }
+/** Dimension scale controls: they change the document's scale (every dimension follows), not one shape. */
+function dimDoc(key, el) {
+  const v = +el.value, sc = state.scale;
+  if (key === 'dimUnit') sc.unit = DIM_UNITS.includes(el.value) ? el.value : 'px';
+  else if (key === 'dimDec') sc.dec = clamp(Math.round(v) || 0, 0, 4);
+  else if (key === 'dimPpu') { if (v > 0) sc.ppu = v; else return; }
+  else if (key === 'dimLen') { // "this dimension really is N units": calibrates the scale
+    const s = selShapes().find((x) => x.type === 'dim');
+    if (!(v > 0) || !s) return;
+    sc.ppu = dimGeom(s).len / v;
+  }
+  render();
+}
+function syncDimFields() {
+  const sc = state.scale, a = document.activeElement;
+  if (a !== P.dimPpu) P.dimPpu.value = String(+sc.ppu.toPrecision(6));
+  P.dimUnit.value = sc.unit; P.dimDec.value = String(sc.dec);
+  const s = selShapes().find((x) => x.type === 'dim');
+  if (a !== P.dimLen) P.dimLen.value = s ? String(+dimValue(s).toFixed(4)) : '';
+  P.dimLen.disabled = !s;
+}
 function applyProp(s, key, v, store) {
   {
     switch (key) {
       case 'stroke': if ('stroke' in s) s.stroke = v; break;
       case 'fill': if (s.type === 'highlight' || (s.fill && s.fill !== 'none')) s.fill = v; break;
       case 'fillOn': if (s.type !== 'highlight' && 'fill' in s) s.fill = v ? P.fill.value : 'none'; break;
-      case 'text': if (TEXTY.has(s.type)) s.tc = v; break;
+      case 'text': if (TEXTY.has(s.type) || s.type === 'dim') s.tc = v; break;
       case 'width': if ('sw' in s) s.sw = clamp(+v || 0, ['text', 'highlight', 'step'].includes(s.type) ? 0 : 1, 60); break;
       case 'size':
         if (s.type === 'emoji') { const n = clamp(+v || 8, 8, 4000); s.x += (s.w - n) / 2; s.y += (s.h - n) / 2; s.w = s.h = n; }
@@ -873,7 +969,7 @@ function applyProp(s, key, v, store) {
       case 'textA': s.ta = store; break;
       case 'headStart': if (HEADY.has(s.type)) s.hs = v; break;
       case 'headEnd': if (HEADY.has(s.type)) s.he = v; break;
-      case 'headSize': if (HEADY.has(s.type)) s.hz = clamp(+v || 20, 4, 200); break;
+      case 'headSize': if (HEADY.has(s.type)) s.hz = clamp(+v || 20, 4, 200); else if (s.type === 'dim') s.hz = clamp(+v || 14, 4, 200); break;
     }
   }
 }
@@ -884,8 +980,16 @@ for (const k of Object.keys(P)) {
 }
 
 // ------------------------------------------------------------------ tools
+function cancelDim() {
+  const d = state.dimPending;
+  if (!d) return;
+  state.dimPending = null;
+  state.shapes = state.shapes.filter((x) => x !== d.s); state.sel = null;
+  render();
+}
 function setTool(t) {
   commitEdit();
+  if (t !== 'dim') cancelDim();
   finishBezier();
   state.tool = t;
   document.querySelectorAll('[data-tool]').forEach((b) => b.classList.toggle('on', b.dataset.tool === t));
@@ -941,6 +1045,8 @@ function newShape0(tool, p) {
       return { ...base, x: p.x, y: p.y, w: 0, h: 0, stroke: o.stroke, sw: o.sw, fill: filled, ...txt };
     case 'balloon':
       return { ...base, x: p.x, y: p.y, w: 0, h: 0, tx: p.x, ty: p.y, stroke: o.stroke, sw: o.sw, fill: filled, ...txt };
+    case 'dim':
+      return { ...base, x1: p.x, y1: p.y, x2: p.x, y2: p.y, off: o.off ?? 36, stroke: o.stroke, sw: o.sw, tc: o.tc, size: o.size, hz: o.hz };
     case 'highlight':
       return { ...base, x: p.x, y: p.y, w: 0, h: 0, fill: o.fill, stroke: o.stroke, sw: o.sw };
     case 'blur': case 'pixelate':
@@ -975,7 +1081,7 @@ function moveBy(s, o, dx, dy) {
 }
 
 // ------------------------------------------------------------------ pointer interaction
-let drag = null;
+let drag = null, lastDown = null;
 const pt = (e) => {
   const r = svg.getBoundingClientRect();
   return { x: (e.clientX - r.left) / state.zoom, y: (e.clientY - r.top) / state.zoom };
@@ -994,6 +1100,16 @@ svg.addEventListener('pointerdown', (e) => {
       if (!styleClip || e.shiftKey) copyStyleFrom(s);
       else { const pre = snapshot(); applyStyleTo(s, styleClip); pushUndo(pre); state.sel = s.id; render(); syncProps(); }
     }
+    e.preventDefault();
+    return;
+  }
+  if (state.dimPending && state.tool === 'dim') { // second click of a click-click dimension
+    const { s, pre: dpre } = state.dimPending;
+    state.dimPending = null;
+    const q = e.shiftKey ? snap45({ x: s.x1, y: s.y1 }, p) : p;
+    s.x2 = q.x; s.y2 = q.y;
+    if (Math.hypot(s.x2 - s.x1, s.y2 - s.y1) < 4) { state.shapes = state.shapes.filter((x) => x !== s); state.sel = null; render(); return; }
+    setTool('select'); state.sel = s.id; pushUndo(dpre); render(); syncProps();
     e.preventDefault();
     return;
   }
@@ -1023,6 +1139,13 @@ svg.addEventListener('pointerdown', (e) => {
       drag = { kind: 'resize', pre, handle: h, s: byId(state.sel), orig: JSON.parse(pre).find((x) => x.id === state.sel) };
     } else if (hitEl) {
       const id = +hitEl.dataset.id;
+      // double-click detected here: render() rebuilds the shapes between mouse-down and mouse-up, so the browser's own dblclick is unreliable
+      const hs = byId(id);
+      if (!additive && hs && (TEXTY.has(hs.type) || hs.type === 'dim') && lastDown && lastDown.id === id && e.timeStamp - lastDown.t < 450 && Math.hypot(e.clientX - lastDown.x, e.clientY - lastDown.y) < 6) {
+        lastDown = null; state.sel = id; render(); startEdit(hs, pre, false); e.preventDefault();
+        return;
+      }
+      lastDown = { id, t: e.timeStamp, x: e.clientX, y: e.clientY };
       if (additive) {
         // shift/ctrl-click toggles membership in the selection
         state.sels = state.sels.includes(id) ? state.sels.filter((x) => x !== id) : [...state.sels, id];
@@ -1060,6 +1183,7 @@ svg.addEventListener('pointermove', (e) => {
   $('stPos').textContent = state.loaded ? `${Math.round(p.x)}, ${Math.round(p.y)}` : '';
   if (!drag) {
     if (state.bz) { state.bzHover = p; renderUI(); }
+    if (state.dimPending) { const d = state.dimPending.s, q = e.shiftKey ? snap45({ x: d.x1, y: d.y1 }, p) : p; d.x2 = q.x; d.y2 = q.y; render(); }
     return;
   }
   const { s } = drag;
@@ -1078,7 +1202,7 @@ svg.addEventListener('pointermove', (e) => {
       case 'emoji': setBox(s, drag.start, p, true); break;
       case 'rect': case 'ellipse': setBox(s, drag.start, p, e.shiftKey); break;
       case 'highlight': case 'textbox': case 'balloon': case 'blur': case 'pixelate': case 'ocr': setBox(s, drag.start, p, false); break;
-      case 'line': case 'arrow': { const q = e.shiftKey ? snap45(drag.start, p) : p; s.x2 = q.x; s.y2 = q.y; break; }
+      case 'line': case 'arrow': case 'dim': { const q = e.shiftKey ? snap45(drag.start, p) : p; s.x2 = q.x; s.y2 = q.y; break; }
       case 'pen': {
         const l = s.pts[s.pts.length - 1];
         if (Math.hypot(p.x - l[0], p.y - l[1]) * state.zoom >= 2) s.pts.push([p.x, p.y]);
@@ -1104,7 +1228,8 @@ svg.addEventListener('pointermove', (e) => {
       s.w = s.h = size;
       s.x = h.includes('w') ? ax - size : ax;
       s.y = h.includes('n') ? ay - size : ay;
-    } else if (h === 'p1') { const q = e.shiftKey ? snap45({ x: o.x2, y: o.y2 }, p) : p; s.x1 = q.x; s.y1 = q.y; }
+    } else if (h === 'off') { const dg = dimGeom(o); s.off = (p.x - o.x1) * dg.nx + (p.y - o.y1) * dg.ny; }
+    else if (h === 'p1') { const q = e.shiftKey ? snap45({ x: o.x2, y: o.y2 }, p) : p; s.x1 = q.x; s.y1 = q.y; }
     else if (h === 'p2') { const q = e.shiftKey ? snap45({ x: o.x1, y: o.y1 }, p) : p; s.x2 = q.x; s.y2 = q.y; }
     else if (h === 'tail') { s.tx = p.x; s.ty = p.y; }
     else {
@@ -1138,6 +1263,11 @@ function endDrag() {
       if (s.w > 4 && s.h > 4) runOcr({ x: Math.round(s.x), y: Math.round(s.y), w: Math.round(s.w), h: Math.round(s.h) });
       return;
     }
+    if (s.type === 'dim' && !d.moved) { // a plain click: the second point comes with the next click
+      state.dimPending = { s, pre: d.pre };
+      render(); flash('Dimension: click the second point (Esc cancels)');
+      return;
+    }
     if (s.type === 'step') { // stays on the tool: every click drops the next number
       pushUndo(d.pre); state.sel = s.id; render(); refreshNum(); return;
     }
@@ -1148,7 +1278,7 @@ function endDrag() {
         s.w = 220; s.h = 70;
         if (s.type === 'balloon') { s.tx = s.x + 55; s.ty = s.y + s.h + 36; }
       } else if (s.w < 3 || s.h < 3) keep = false;
-    } else if (s.type === 'line' || s.type === 'arrow') {
+    } else if (s.type === 'line' || s.type === 'arrow' || s.type === 'dim') {
       keep = Math.hypot(s.x2 - s.x1, s.y2 - s.y1) >= 4;
     }
     if (!keep) { state.shapes = state.shapes.filter((x) => x !== s); state.sel = null; render(); return; }
@@ -1172,15 +1302,27 @@ svg.addEventListener('dblclick', (e) => {
     finishBezier();
     return;
   }
-  const el = e.target.closest && e.target.closest('[data-id]');
+  // pointer capture (set while dragging) retargets the click to the <svg>, so look at what is really under the cursor
+  let el = e.target.closest && e.target.closest('[data-id]');
+  if (!el) el = document.elementsFromPoint(e.clientX, e.clientY).map((n) => n.closest && n.closest('[data-id]')).find(Boolean);
   const s = el && byId(+el.dataset.id);
-  if (s && TEXTY.has(s.type) && state.tool === 'select') startEdit(s, snapshot(), false);
+  if (s && (TEXTY.has(s.type) || s.type === 'dim') && state.tool === 'select') startEdit(s, snapshot(), false);
 });
 
 // ------------------------------------------------------------------ text editing
 let editing = null; // {s, pre, isNew}
+/** a dimension's label is edited in a small centred box; empty = back to the measured value */
+function positionDimEditor(s) {
+  const z = state.zoom, t = dimText(s, dimGeom(s));
+  ta.style.fontSize = s.size * z + 'px'; ta.style.fontWeight = 'normal'; ta.style.textAlign = 'center'; ta.style.color = s.tc;
+  ta.style.webkitTextStroke = '0';
+  const w = Math.max(140, t.w + 40) * z;
+  ta.style.left = t.mx * z - w / 2 + 'px'; ta.style.top = (t.my - s.size * 1.3) * z + 'px';
+  ta.style.width = w + 'px'; ta.style.height = s.size * 1.35 * z + 'px';
+}
 function positionEditor(s) {
   if (!s) return;
+  if (s.type === 'dim') return positionDimEditor(s);
   const z = state.zoom;
   layout(s);
   ta.style.fontSize = s.size * z + 'px';
@@ -1207,7 +1349,8 @@ function startEdit(s, pre, isNew) {
   s._editing = true;
   state.sel = s.id;
   ta.hidden = false;
-  ta.value = s.text;
+  ta.value = s.type === 'dim' ? s.label || '' : s.text;
+  ta.placeholder = s.type === 'dim' ? dimAuto(s) : '';
   render();
   positionEditor(s);
   ta.focus();
@@ -1218,8 +1361,14 @@ function commitEdit() {
   const { s, pre, isNew } = editing;
   editing = null;
   s._editing = false;
-  s.text = ta.value;
   ta.hidden = true;
+  if (s.type === 'dim') {
+    const v = ta.value.trim();
+    if (v) s.label = v; else delete s.label;
+    pushUndo(pre); render(); syncProps();
+    return;
+  }
+  s.text = ta.value;
   if (isNew && !s.text.trim()) {
     state.shapes = state.shapes.filter((x) => x !== s);
     state.sel = null;
@@ -1231,6 +1380,7 @@ function commitEdit() {
 ta.addEventListener('input', () => {
   const s = editing && editing.s;
   if (!s) return;
+  if (s.type === 'dim') return;
   s.text = ta.value;
   ann.innerHTML = state.shapes.filter((x) => !FX.has(x.type)).map((x) => shapeSvg(x, true)).join('');
   renderUI();
@@ -1695,8 +1845,8 @@ loadHotkeys();
 // ------------------------------------------------------------------ keyboard shortcut help
 const SHORTCUTS = [
   ['Tools', [['Select / move', 'V'], ['Rectangle', 'R'], ['Ellipse', 'E'], ['Line', 'L'], ['Arrow', 'A'], ['Pen (bezier curves)', 'P'], ['Freehand (smoothed)', 'F'],
-    ['Text', 'T'], ['Text box', 'B'], ['Balloon', 'C'], ['Step number', 'N'], ['Highlight', 'H'], ['Calculator / unit converter sidebar', 'F2'], ['Crank & slider simulator', 'F3'], ['Blur region', 'U'], ['Pixelate region', 'X'], ['Recognise text in region (OCR)', 'O'], ['Emoji stamp', 'M']]],
-  ['Selecting', [['Select several', 'Drag a box, or Shift/Ctrl + click'], ['Select all', 'Ctrl + A'], ['Deselect / back to Select', 'Esc'], ['Edit text of selected', 'Enter / double-click']]],
+    ['Text', 'T'], ['Text box', 'B'], ['Balloon', 'C'], ['Step number', 'N'], ['Dimension (click two points; drag the middle handle to move the dimension line)', 'D'], ['Highlight', 'H'], ['Calculator / unit converter sidebar', 'F2'], ['Crank & slider simulator', 'F3'], ['Blur region', 'U'], ['Pixelate region', 'X'], ['Recognise text in region (OCR)', 'O'], ['Emoji stamp', 'M']]],
+  ['Selecting', [['Select several', 'Drag a box, or Shift/Ctrl + click'], ['Select all', 'Ctrl + A'], ['Deselect / back to Select', 'Esc'], ['Edit text of selected / dimension label', 'Enter / double-click']]],
   ['Style', [['Copy style of selected shape', 'Ctrl + Shift + C'], ['Paste style onto selection', 'Ctrl + Shift + V'], ['Style painter tool', 'K'], ['Context menu with these and more', 'right-click a shape']]],
   ['Editing the selection', [['Nudge 1 px', '← ↑ → ↓'], ['Nudge 10 px', 'Shift + arrow keys'], ['Duplicate', 'Ctrl + D'], ['Bring to front', 'Ctrl + ]'],
     ['Send to back', 'Ctrl + ['], ['Delete', 'Del / Backspace'], ['Undo', 'Ctrl + Z'], ['Redo', 'Ctrl + Y / Ctrl + Shift + Z']]],
@@ -1866,7 +2016,7 @@ stage.addEventListener('wheel', (e) => {
 }, { passive: false });
 addEventListener('resize', () => { if (state.loaded && state.zoom <= 1) fit(); });
 
-const KEYS = { v: 'select', r: 'rect', e: 'ellipse', l: 'line', a: 'arrow', f: 'pen', p: 'bezier', t: 'text', b: 'textbox', c: 'balloon', h: 'highlight', n: 'step', u: 'blur', x: 'pixelate', o: 'ocr', m: 'emoji', k: 'painter' };
+const KEYS = { v: 'select', r: 'rect', e: 'ellipse', l: 'line', a: 'arrow', f: 'pen', p: 'bezier', t: 'text', b: 'textbox', c: 'balloon', h: 'highlight', n: 'step', u: 'blur', x: 'pixelate', o: 'ocr', m: 'emoji', k: 'painter', d: 'dim' };
 function toggleCalc() {
   if (!window.ShareVCalc) return;
   if (!$('calcSide').hidden) openPanel(null); else window.ShareVCalc.open();
@@ -1907,8 +2057,8 @@ addEventListener('keydown', (e) => {
     render(); e.preventDefault(); return;
   }
   if (k === 'delete' || k === 'backspace') { deleteSel(); e.preventDefault(); }
-  else if (k === 'escape') { state.sel = null; setTool('select'); render(); }
-  else if (k === 'enter') { const s = state.sels.length === 1 && byId(state.sel); if (s && TEXTY.has(s.type)) { startEdit(s, snapshot(), false); e.preventDefault(); } }
+  else if (k === 'escape') { cancelDim(); state.sel = null; setTool('select'); render(); }
+  else if (k === 'enter') { const s = state.sels.length === 1 && byId(state.sel); if (s && (TEXTY.has(s.type) || s.type === 'dim')) { startEdit(s, snapshot(), false); e.preventDefault(); } }
   else if (k.startsWith('arrow') && state.sels.length) {
     const d = e.shiftKey ? 10 : 1;
     nudge(k === 'arrowleft' ? -d : k === 'arrowright' ? d : 0, k === 'arrowup' ? -d : k === 'arrowdown' ? d : 0);

@@ -55,6 +55,7 @@
     <button data-tool="ellipse" title="Ellipse (E)"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="8" ry="6"/></svg></button>
     <button data-tool="line" title="Line (L)"><svg viewBox="0 0 24 24"><path d="M5 19L19 5"/></svg></button>
     <button data-tool="arrow" title="Arrow (A)"><svg viewBox="0 0 24 24"><path d="M5 19L18 6M9 6h9v9"/></svg></button>
+    <button data-tool="dim" title="Dimension (D): click two points (or drag), then drag the middle handle to move the dimension line. Double-click to edit the label"><svg viewBox="0 0 24 24"><path d="M4 5v14M20 5v14M5 12h14M8 9.2L5 12l3 2.8M16 9.2l3 2.8-3 2.8"/></svg></button>
     <button data-tool="bezier" title="Pen - bezier curves (P): click for corners, drag for curves, click first point to close, Enter / double-click to finish"><svg viewBox="0 0 24 24"><path d="M4 18C8 4 16 4 20 18"/><rect x="2.5" y="16.5" width="3" height="3"/><rect x="18.5" y="16.5" width="3" height="3"/><circle cx="8.5" cy="6.5" r="1.2"/><circle cx="15.5" cy="6.5" r="1.2"/></svg></button>
     <button data-tool="pen" title="Freehand, smoothed (F)"><svg viewBox="0 0 24 24"><path d="M3 17c3-8 5-8 6-3s3 4 5-1 4-5 7-1"/></svg></button>
     <button data-tool="text" title="Text (T)"><svg viewBox="0 0 24 24"><path d="M6 6h12M12 6v13M9 19h6"/></svg></button>
@@ -87,6 +88,10 @@
     <label class="chk" title="Drop shadow"><input type="checkbox" id="pShadow"> shadow</label>
     <label title="Shadow size"><span class="lbl">Soft</span> <input type="number" id="pShadowSize" min="1" max="40" value="4"></label>
     <label id="pEmojiLbl" title="Choose the emoji to stamp"><span class="lbl">Emoji</span> <button id="pEmoji" class="emojibtn"></button></label>
+    <label title="Real length of the selected dimension. Type a value to calibrate: the scale changes and every dimension follows">Length <input type="number" id="pDimLen" min="0" step="any" style="width:84px"></label>
+    <label title="Scale: image pixels per unit (1 = pixels)">px/unit <input type="number" id="pDimPpu" min="0.0001" step="any" value="1" style="width:84px"></label>
+    <label title="Unit shown on dimensions"><select id="pDimUnit"><option value="px">px</option><option value="mm">mm</option><option value="cm">cm</option><option value="m">m</option><option value="km">km</option><option value="in">in</option><option value="ft">ft</option><option value="yd">yd</option><option value="mi">mi</option></select></label>
+    <label title="Decimal places"><select id="pDimDec"><option value="0">0 dec</option><option value="1">1 dec</option><option value="2">2 dec</option><option value="3">3 dec</option><option value="4">4 dec</option></select></label>
     <label title="Arrowhead size (px)">Head <input type="number" id="pHeadSize" min="4" max="200" value="20"></label>
   </div>
 </header>
