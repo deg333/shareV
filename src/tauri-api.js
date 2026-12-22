@@ -5,10 +5,16 @@
   if (window.api || !window.__TAURI__) return; // tests stub window.api; plain browsers have no Tauri
   const { invoke } = window.__TAURI__.core;
   const { listen } = window.__TAURI__.event;
+  const myLabel = () => {
+    try { return window.__TAURI__.webviewWindow.getCurrentWebviewWindow().label; } catch { /* older API */ }
+    try { return window.__TAURI_INTERNALS__.metadata.currentWindow.label; } catch { return ''; }
+  };
   window.api = {
     capture: (mode) => invoke('capture', { mode }),
     init: () => invoke('editor_init'),
-    onLoad: (cb) => listen('editor-load', (e) => cb(e.payload)),
+    // `listen` hears events sent to ANY window (emit_to is not a filter for it), so every payload carries its target label
+    // and only the window it is meant for may act on it. Without this a capture was loaded into every open editor.
+    onLoad: (cb) => listen('editor-load', (e) => { const me = myLabel(); if (!e.payload || !e.payload.label || !me || e.payload.label === me) cb(e.payload); }),
     setEmpty: (empty) => invoke('editor_state', { empty }),
     overflow: (dataURL) => invoke('editor_overflow', { dataUrl: dataURL }),
     setTitle: (title) => invoke('editor_title', { title }),

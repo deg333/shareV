@@ -195,4 +195,4 @@ Click two points (or drag) to measure between them: ShareV draws the extension l
 - **Typed angle:** the Angle box accepts up to 3 decimals in the current unit, or `45deg`, `0.5rad`, `pi/6`, `3pi/2`, `tau/8`, `2*(15+15)`. Invalid text is marked red; Esc restores the value.
 
 ## Captures never replace an open picture
-A new capture is handed to a blank editor window, or to a new one. If a window that already shows a picture is ever sent a capture (a race between "this window is blank" bookkeeping and the page loading), it passes the capture to a new window instead of loading it over its own content.
+The root cause of captures appearing in (and replacing the picture of) other windows was Tauri's `listen`, which hears events sent to any window; the `editor-load` event now carries its target window's label and every other window ignores it. A new capture is handed to a blank editor window, or to a new one. If a window that already shows a picture is ever sent a capture (a race between "this window is blank" bookkeeping and the page loading), it passes the capture to a new window instead of loading it over its own content.

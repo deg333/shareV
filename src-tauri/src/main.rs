@@ -507,7 +507,7 @@ fn open_editor(app: &AppHandle, payload: Option<String>) {
                 let ed = eds.get_mut(&label).unwrap();
                 ed.empty = false;
                 ed.payload = Some(url.clone());
-                let _ = app.emit_to(label.as_str(), "editor-load", json!({ "dataURL": url }));
+                let _ = app.emit_to(label.as_str(), "editor-load", json!({ "dataURL": url, "label": label }));
                 if let Some(w) = app.get_webview_window(&label) {
                     let _ = w.show();
                     let _ = w.set_focus();
