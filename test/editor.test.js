@@ -806,6 +806,14 @@ const SHOT = process.env.SHOT; // optional screenshot path
     const copiedSvg = await page.evaluate(() => window.__copied);
     assert.ok(/^<svg[^>]*viewBox="0 0 440/.test(copiedSvg) && copiedSvg.includes('sin 0.707') && copiedSvg.includes('<path'), 'SVG copied (circle + curves + caption)');
     assert.ok(await page.evaluate((s) => new DOMParser().parseFromString(s, 'image/svg+xml').querySelector('parsererror') === null, copiedSvg), 'valid XML');
+    await page.selectOption('#ucWhat', 'chart');
+    await page.click('#ucCopySvg');
+    const chartCopied = await page.evaluate(() => window.__copied);
+    assert.ok(chartCopied.includes('viewBox="0 0 1600 1260"') && chartCopied.includes('Half-turn'), 'reference chart copied');
+    assert.ok(await page.evaluate((s) => new DOMParser().parseFromString(s, 'image/svg+xml').querySelector('parsererror') === null, chartCopied), 'chart is valid XML');
+    await page.click('#ucChartBox > summary');
+    await page.waitForSelector('#ucChartView svg', { timeout: 3000 });
+    await page.selectOption('#ucWhat', 'both');
     // transparent + fractions
     await page.fill('#ucAngIn', '45'); await page.press('#ucAngIn', 'Enter');
     await page.check('#ucTransp'); await page.check('#ucFrac');

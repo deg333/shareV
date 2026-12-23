@@ -99,7 +99,101 @@
   }
   const UNIT_SUFFIX = { deg: '\u00b0', rad: 'rad', tau: '\u03c4' };
 
-  const api = { parseAngle, angleInput, angleText, tickText, exactValues, values, wrap, f3, frac };
+
+  /** The classic reference chart: degrees inside the ring, radians outside, pi / tau / turn fractions for the common angles,
+   *  and the sign of every trig function in each quadrant. Pure string builder, so it can be tested without a browser.
+   *  opt.tp = transparent background (text gets a white outline instead). */
+  function chartSvg(opt = {}) {
+    const W = 1600, H = 1260, cx = 800, cy = 630, R = 400, SERIF = "'DejaVu Serif', 'Times New Roman', Georgia, serif";
+    const e = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+    const P = (a, r) => [cx + r * Math.cos((a * Math.PI) / 180), cy - r * Math.sin((a * Math.PI) / 180)];
+    const n1 = (v) => v.toFixed(1);
+    const gcd = (a, b) => (b ? gcd(b, a % b) : a);
+    const BLUE = '#0000ee';
+    let s = '';
+    const line = (x1, y1, x2, y2, w = 1) => `<line x1="${n1(x1)}" y1="${n1(y1)}" x2="${n1(x2)}" y2="${n1(y2)}" stroke="#000" stroke-width="${w}"/>`;
+    const txt = (x, y, t, size = 17, anchor = 'middle', extra = '') => `<text x="${n1(x)}" y="${n1(y)}" font-size="${size}" text-anchor="${anchor}" ${extra}>${e(t)}</text>`;
+    // a stacked fraction centred on x, its bar at y
+    const stack = (x, y, nu, de, size, col) => {
+      const w = Math.max(String(nu).length, String(de).length) * size * 0.62 + 6;
+      return `<g fill="${col}">${txt(x, y - 3, nu, size)}${txt(x, y + size - 1, de, size)}<line x1="${n1(x - w / 2)}" y1="${n1(y)}" x2="${n1(x + w / 2)}" y2="${n1(y)}" stroke="${col}" stroke-width="1.2"/></g>`;
+    };
+    // a row of fractions / words, started at x0 (anchor start), ending at x0 (end) or centred, bar line at y
+    const row = (items, x, y, anchor, size = 20) => {
+      const wOf = (it) => (it.f ? Math.max(String(it.f[0]).length, String(it.f[1]).length) * size * 0.62 + 6 : it.t.length * size * 0.52 + (it.t.length < 3 ? 16 : 6));
+      const total = items.reduce((a, it) => a + wOf(it), 0);
+      let px = anchor === 'start' ? x : anchor === 'end' ? x - total : x - total / 2, out = '';
+      for (const it of items) {
+        const w = wOf(it);
+        out += it.f ? stack(px + w / 2, y, it.f[0], it.f[1], size, it.c || '#000') : txt(px + w / 2, y + size * 0.45, it.t, size, 'middle', `fill="${it.c || '#000'}"`);
+        px += w;
+      }
+      return out;
+    };
+    // ring + ticks (1 degree short, 5 degrees longer), degree numbers inside, radian numbers outside
+    s += `<circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="#000" stroke-width="3.5"/>`;
+    for (let d = 0; d < 360; d++) {
+      const L = d % 10 === 0 ? 0 : d % 5 === 0 ? 20 : 12, [x1, y1] = P(d, R), [x2, y2] = P(d, R - (L || 12));
+      if (d % 10) s += line(x1, y1, x2, y2, 0.8);
+    }
+    for (let d = 0; d < 360; d += 10) { // long degree ticks, label at the end
+      const [x1, y1] = P(d, R), [x2, y2] = P(d, R - 48), [lx, ly] = P(d, R - 66);
+      s += line(x1, y1, x2, y2, 1.4) + txt(lx, ly + 6, d === 0 ? '0 & 360' : d, 18);
+    }
+    for (let k = 1; k <= 62; k++) { // radians, every 0.1
+      const a = (k / 10) * (180 / Math.PI), [x1, y1] = P(a, R), [x2, y2] = P(a, R + 24), [lx, ly] = P(a, R + 42);
+      s += line(x1, y1, x2, y2, 1.2) + txt(lx, ly + 5, (k / 10).toFixed(1), 15);
+    }
+    // common angles with their exact forms
+    const TURN = { 45: [1, 8], 90: [1, 4], 270: [3, 4], 315: [7, 8] };
+    for (let d = 30; d < 360; d += 15) {
+      if (d % 30 && d % 45) continue;
+      const g = gcd(d, 180), g2 = gcd(d, 360), k = d / g, m = 180 / g, k2 = d / g2, m2 = 360 / g2;
+      const items = [];
+      if (d === 180) items.push({ t: 'Half-turn =' }, { f: ['τ', 2], c: BLUE }, { t: '= π' });
+      else {
+        items.push({ f: [k === 1 ? 'π' : k + 'π', m] }, { t: '=' }, { f: [k2 === 1 ? 'τ' : k2 + 'τ', m2], c: BLUE });
+        if (TURN[d]) items.push({ t: '=' }, { f: TURN[d] }, { t: 'turn' });
+      }
+      const [x1, y1] = P(d, R + 52), [x2, y2] = P(d, R + 80), c = Math.cos((d * Math.PI) / 180);
+      const anchor = c > 0.3 ? 'start' : c < -0.3 ? 'end' : 'middle';
+      s += line(x1, y1, x2, y2, 1.2) + row(items, x2 + (anchor === 'start' ? 6 : anchor === 'end' ? -6 : 0), y2 + (Math.abs(c) <= 0.3 ? (d === 90 ? -22 : 24) : 0), anchor);
+    }
+    s += row([{ t: '0 & 2π =' }, { t: 'τ', c: BLUE }, { t: '= 1 full turn' }], cx + R + 82, cy + 14, 'start');
+    s += txt(cx + R + 82, cy + 52, '\u2248 6.283185307', 18, 'start', 'font-style="italic"');
+    s += txt(cx - R - 82, cy + 52, '\u2248 3.141592654', 18, 'end', 'font-style="italic"');
+    // axes, centre mark, quadrant numerals
+    s += line(cx - 290, cy, cx + 290, cy, 1.6) + line(cx, cy - 290, cx, cy + 290, 1.6);
+    s += `<circle cx="${cx}" cy="${cy}" r="9" fill="none" stroke="#000" stroke-width="1.2"/>`;
+    s += txt(cx - 14, cy - 12, 'II', 36, 'end', 'font-style="italic"') + txt(cx + 14, cy - 12, 'I', 36, 'start', 'font-style="italic"') +
+      txt(cx - 14, cy + 38, 'III', 36, 'end', 'font-style="italic"') + txt(cx + 14, cy + 38, 'IV', 36, 'start', 'font-style="italic"');
+    s += txt(cx, cy - 262, 'Degrees', 34, 'middle', 'font-style="italic" fill="#555" letter-spacing="2"');
+    // signs per quadrant (+ true): sin cos tan cot sec csc
+    const SIGNS = { 1: '++++++', 2: '+----+', 3: '--++--', 4: '-+--+-' };
+    const names = ['sin', 'cos', 'tan', 'cot', 'sec', 'csc'];
+    for (const q of [1, 2, 3, 4]) {
+      const right = q === 1 || q === 4, top = q <= 2, nx = right ? cx + 68 : cx - 196, sx = right ? cx + 168 : cx - 96, y0 = top ? cy - 218 : cy + 72;
+      names.forEach((nm, i) => {
+        const y = y0 + i * 36;
+        s += txt(nx, y, nm, 32, 'start') + txt(sx, y, SIGNS[q][i] === '+' ? '+' : '\u2212', 32, 'middle', 'font-weight="700"');
+      });
+    }
+    // conversion hints in the corners
+    const conv = (x, y, k1, k2) => {
+      let o = txt(x, y, 'Degrees', 26, 'start') + txt(x + 260, y, 'Radians', 26, 'start');
+      o += txt(x + 150, y - 16, '\u00d7', 22) + stack(x + 205, y - 22, k1[0], k1[1], 18, '#000');
+      o += txt(x + 150, y + 44, '\u00d7', 22) + stack(x + 205, y + 38, k2[0], k2[1], 18, '#000');
+      return o;
+    };
+    s += conv(1170, 60, ['τ', '360'], ['360', 'τ']) + conv(1170, 1140, ['π', '180'], ['180', 'π']);
+    s += txt(20, 44, 'Degrees (inner ring) and radians (outer ring)', 18, 'start', 'font-style="italic" fill="#555"');
+    const halo = opt.tp ? ' stroke="#fff" stroke-width="3.5" paint-order="stroke" stroke-linejoin="round"' : '';
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" font-family="${SERIF}">` +
+      (opt.tp ? '' : `<rect width="${W}" height="${H}" fill="#fff"/>`) +
+      `<g fill="#000"${halo}>${s}</g></svg>`;
+  }
+
+  const api = { chartSvg, parseAngle, angleInput, angleText, tickText, exactValues, values, wrap, f3, frac };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window === 'undefined') return;
   window.UnitCircle = api;
@@ -125,9 +219,10 @@
         <div class="ucrow ucact"><span class="ucfill">SVG:</span>
           <label class="chk" title="No dark background: lines and text sit directly on the screenshot"><input type="checkbox" id="ucTransp"> Transparent</label>
           <label class="chk" title="Show exact values in parentheses, e.g. 0.707 (\u221a2/2) and \u03b8 = 45\u00b0 (\u03c0/4)"><input type="checkbox" id="ucFrac"> (Fractions)</label>
-          <select id="ucWhat" title="What the SVG contains"><option value="circle">Circle</option><option value="both">Circle + curves</option></select>
+          <select id="ucWhat" title="What the SVG contains"><option value="circle">Circle</option><option value="both">Circle + curves</option><option value="chart">Reference chart</option></select>
           <button id="ucCopySvg" title="Copy the picture as SVG; paste it into the screenshot with Ctrl+V">&#10064; Copy SVG</button>
           <button id="ucInsert" title="Place the picture on the current screenshot">&#8615; Insert</button></div>
+        <details class="ucchart" id="ucChartBox"><summary>Reference chart (degrees, radians, \u03c4, quadrant signs)</summary><div id="ucChartView"></div></details>
         <div class="ucpresets" id="ucPresets"></div>
         <div class="uccards" id="ucCards"></div>
         <div class="uccard"><svg id="ucGraph" viewBox="0 0 440 210" aria-label="sin, cos and tan curves - click to change the angle"></svg>
@@ -257,6 +352,7 @@
       return st.mode === 'deg' ? angleText(deg, 'rad').main : trim(deg, 3) + '\u00b0';
     }
     function exportSvg(what, opt = {}) {
+      if (what === 'chart') return chartSvg(opt);
       const deg = st.deg >= 360 ? 360 : wrap(st.deg), v = values(deg);
       const both = what !== 'circle';
       EXP.tp = !!opt.tp; EXP.frac = !!opt.frac;
@@ -381,6 +477,7 @@
     });
     $('ucTransp').checked = !!st.tp; $('ucFrac').checked = !!st.frac;
     for (const [id, k] of [['ucTransp', 'tp'], ['ucFrac', 'frac']]) $(id).addEventListener('change', () => { st[k] = $(id).checked; hooks.save(); });
+    $('ucChartBox').addEventListener('toggle', () => { if ($('ucChartBox').open && !$('ucChartView').firstChild) $('ucChartView').innerHTML = chartSvg(); });
     presets();
     render();
     return { render, stop, presets };

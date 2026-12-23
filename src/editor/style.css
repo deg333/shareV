@@ -328,3 +328,6 @@ button.emojibtn img { width: 22px; height: 22px; display: block; }
 #viewTrig .ucact label.chk { display: inline-flex; align-items: center; gap: 4px; color: #b9c5de; font-size: 12px; white-space: nowrap; }
 #viewTrig .ucact { flex-wrap: wrap; row-gap: 4px; }
 #viewTrig .ucact button { white-space: nowrap; }
+#viewTrig .ucchart { margin: 6px 0; font-size: 12px; color: #b9c5de; }
+#viewTrig .ucchart summary { cursor: pointer; padding: 4px 0; }
+#viewTrig #ucChartView svg { width: 100%; height: auto; border-radius: 8px; background: #fff; }

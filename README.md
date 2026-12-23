@@ -199,3 +199,6 @@ The root cause of captures appearing in (and replacing the picture of) other win
 
 ## Unit circle picture options
 Next to **Copy SVG / Insert** in the Unit circle tab: **Transparent** leaves out the dark background (lines get a thin dark outline on the text so it stays readable on any screenshot), and **(Fractions)** adds exact values in parentheses, e.g. `(0.866, 0.5)` with `(√3/2, 1/2)` underneath, `sin 0.5 (1/2)`, and `θ = 30° (π/6)`. Both settings are remembered; the live view is unaffected.
+
+## Reference chart
+The Unit circle tab has a collapsible **Reference chart** (degrees inside the ring, radians every 0.1 outside, π / τ / turn fractions for the common angles, and the +/− sign of sin, cos, tan, cot, sec, csc in each quadrant). Choose **Reference chart** in the SVG drop-down and use **Copy SVG** / **Insert**; **Transparent** removes its white background.

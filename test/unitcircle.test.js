@@ -35,4 +35,8 @@ assert.strictEqual(pa('\u03c0/6'), 30); assert.strictEqual(pa('90deg', 'rad'), 9
 assert.strictEqual(pa('-90'), 270); assert.strictEqual(pa('450'), 90); assert.strictEqual(pa('360'), 360); assert.strictEqual(pa('2*(15+15)'), 60);
 for (const bad of ['', 'abc', '1/', '((3)', '3 4x', 'pi/']) assert.ok(Number.isNaN(pa(bad)), 'rejects ' + JSON.stringify(bad));
 assert.strictEqual(U.angleInput(45.123456, 'deg'), '45.123'); assert.strictEqual(U.angleInput(45, 'rad'), '0.785'); assert.strictEqual(U.angleInput(45, 'tau'), '0.125');
+// reference chart
+const ch = U.chartSvg(), chT = U.chartSvg({ tp: true });
+assert.ok(ch.startsWith('<svg') && ch.includes('<rect width="1600"') && !chT.includes('<rect width="1600"'), 'transparent drops the background');
+for (const s of ['Half-turn', '1 full turn', '11\u03c0', '\u03c0', 'csc', '5.5', '350']) assert.ok(ch.includes(s), 'chart has ' + s);
 console.log('unit circle tests passed');
