@@ -123,6 +123,8 @@
         <div class="ucrow ucinrow"><label for="ucAngIn">Angle</label>
           <input type="text" id="ucAngIn" inputmode="decimal" autocomplete="off" spellcheck="false" title="Type an angle (up to 3 decimals). In the current unit, or e.g. 45deg, 0.5rad, pi/6, 3pi/2, tau/8"><span id="ucUnit" class="ucunit"></span></div>
         <div class="ucrow ucact"><span class="ucfill">SVG:</span>
+          <label class="chk" title="No dark background: lines and text sit directly on the screenshot"><input type="checkbox" id="ucTransp"> Transparent</label>
+          <label class="chk" title="Show exact values in parentheses, e.g. 0.707 (\u221a2/2) and \u03b8 = 45\u00b0 (\u03c0/4)"><input type="checkbox" id="ucFrac"> (Fractions)</label>
           <select id="ucWhat" title="What the SVG contains"><option value="circle">Circle</option><option value="both">Circle + curves</option></select>
           <button id="ucCopySvg" title="Copy the picture as SVG; paste it into the screenshot with Ctrl+V">&#10064; Copy SVG</button>
           <button id="ucInsert" title="Place the picture on the current screenshot">&#8615; Insert</button></div>
@@ -140,14 +142,17 @@
     const R = 100, CX = 150, CY = 150;
     const X = (x) => CX + x * R, Y = (y) => CY - y * R;
     const L = (x1, y1, x2, y2, c, w = 2, extra = '') => `<line x1="${x1.toFixed(2)}" y1="${y1.toFixed(2)}" x2="${x2.toFixed(2)}" y2="${y2.toFixed(2)}" stroke="${c}" stroke-width="${w}" ${extra}/>`;
-    const T = (x, y, s, c, anchor = 'middle', size = 12, extra = '') => `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" fill="${c}" font-size="${size}" ${/font-weight/.test(extra) ? '' : 'font-weight="700" '}text-anchor="${anchor}" ${extra}>${esc(s)}</text>`;
+    /** export options while a picture for copying is built: transparent background, exact fractions in parentheses */
+    const EXP = { tp: false, frac: false };
+    const HALO = 'stroke="#0b1220" stroke-width="3" stroke-linejoin="round" paint-order="stroke"'; // keeps light text readable on any screenshot
+    const T = (x, y, s, c, anchor = 'middle', size = 12, extra = '') => `<text ${EXP.tp && !/stroke/.test(extra) ? HALO + ' ' : ''}x="${x.toFixed(1)}" y="${y.toFixed(1)}" fill="${c}" font-size="${size}" ${/font-weight/.test(extra) ? '' : 'font-weight="700" '}text-anchor="${anchor}" ${extra}>${esc(s)}</text>`;
 
     function circleMarkup(v, deg) {
       const px = X(v.cos), py = Y(v.sin);
-      let s = `<rect width="300" height="300" rx="10" fill="${COL.bg}"/>`;
+      let s = EXP.tp ? '' : `<rect width="300" height="300" rx="10" fill="${COL.bg}"/>`;
       // axes, unit circle, tangent axis x = 1
       s += L(10, CY, 290, CY, COL.axis, 1) + L(CX, 10, CX, 290, COL.axis, 1);
-      s += `<circle cx="${CX}" cy="${CY}" r="${R}" fill="none" stroke="#3a4a74" stroke-width="1.5"/>`;
+      s += `<circle cx="${CX}" cy="${CY}" r="${R}" fill="none" stroke="${EXP.tp ? '#6f86c4' : '#3a4a74'}" stroke-width="1.5"/>`;
       s += L(X(1), 12, X(1), 288, '#2a3558', 1, 'stroke-dasharray="3 4"');
       s += T(X(1) + 3, CY + 13, '1', COL.axis, 'start', 10) + T(X(-1) - 3, CY + 13, '−1', COL.axis, 'end', 10);
       s += T(CX + 5, Y(1) + 3, '1', COL.axis, 'start', 10) + T(CX + 5, Y(-1) + 3, '−1', COL.axis, 'start', 10);
@@ -175,9 +180,12 @@
       }
       s += L(CX, CY, px, py, COL.vec, 3);
       s += `<path d="M${px.toFixed(1)} ${py.toFixed(1)} L${hx(0.4).toFixed(1)} ${hy(0.4).toFixed(1)} L${hx(-0.4).toFixed(1)} ${hy(-0.4).toFixed(1)}Z" fill="${COL.vec}"/>`;
-      s += `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="5" fill="${COL.bg}" stroke="${COL.vec}" stroke-width="2.5"/>`;
+      s += `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="5" fill="${EXP.tp ? 'none' : COL.bg}" stroke="${COL.vec}" stroke-width="2.5"/>`;
       s += T(CX + 36 * Math.cos(v.t / 2) , CY - 36 * Math.sin(v.t / 2) + 4, 'θ', COL.ang, 'middle', 13);
-      s += T(px + (ux >= 0 ? 8 : -8), py + (uy >= 0 ? -8 : 16), `(${f3(ux)}, ${f3(uy)})`, COL.txt, ux >= 0 ? 'start' : 'end', 11, 'style="paint-order:stroke" stroke="#0b1220" stroke-width="3"');
+      const lbl = (txt, dy) => T(px + (ux >= 0 ? 8 : -8), py + (uy >= 0 ? -8 : 16) + dy, txt, COL.txt, ux >= 0 ? 'start' : 'end', 11, 'style="paint-order:stroke" stroke="#0b1220" stroke-width="3"');
+      const ex = EXP.frac ? exactValues(deg) : null;
+      s += lbl(`(${f3(ux)}, ${f3(uy)})`, ex ? (uy >= 0 ? -13 : 0) : 0);
+      if (ex) s += lbl(`(${ex.cos}, ${ex.sin})`, uy >= 0 ? 0 : 13); // the same point with exact values
       return s;
     }
 
@@ -185,13 +193,13 @@
     const G = { l: 34, r: 12, t: 12, b: 28, w: 440, h: 210 };
     const GX = (d) => G.l + (d / 360) * (G.w - G.l - G.r), GY = (y) => G.t + ((2 - y) / 4) * (G.h - G.t - G.b);
     function graphMarkup(v, deg) {
-      let s = `<rect width="${G.w}" height="${G.h}" rx="10" fill="${COL.bg}"/>`;
+      let s = EXP.tp ? '' : `<rect width="${G.w}" height="${G.h}" rx="10" fill="${COL.bg}"/>`;
       for (const y of [-2, -1, 0, 1, 2]) {
-        s += L(G.l, GY(y), G.w - G.r, GY(y), y === 0 ? COL.axis : COL.grid, y === 0 ? 1.2 : 1);
+        s += L(G.l, GY(y), G.w - G.r, GY(y), y === 0 ? COL.axis : EXP.tp ? '#5a6b94' : COL.grid, y === 0 ? 1.2 : 1);
         s += T(G.l - 5, GY(y) + 4, String(y), COL.axis, 'end', 10, 'font-weight="400"');
       }
       for (const d of [0, 90, 180, 270, 360]) {
-        s += L(GX(d), G.t, GX(d), G.h - G.b, COL.grid, 1);
+        s += L(GX(d), G.t, GX(d), G.h - G.b, EXP.tp ? '#5a6b94' : COL.grid, 1);
         s += T(GX(d), G.h - G.b + 15, tickText(d, st.mode), COL.ang, d === 0 ? 'start' : d === 360 ? 'end' : 'middle', 10.5, 'font-weight="600"');
       }
       const path = (fn, c, clip) => {
@@ -243,20 +251,40 @@
     }
 
     /** A self-contained SVG of the current picture (circle, optionally the curves, and a caption) for copying / pasting into a screenshot */
-    function exportSvg(what) {
+    /** other common form of the angle for the parentheses: degrees -> pi fraction, radians / tau -> degrees (only for multiples of 15 degrees) */
+    function commonAngle(deg) {
+      if (Math.abs(deg / 15 - Math.round(deg / 15)) > 1e-9) return '';
+      return st.mode === 'deg' ? angleText(deg, 'rad').main : trim(deg, 3) + '\u00b0';
+    }
+    function exportSvg(what, opt = {}) {
       const deg = st.deg >= 360 ? 360 : wrap(st.deg), v = values(deg);
       const both = what !== 'circle';
-      const W = both ? 440 : 300, ox = both ? 70 : 0, capY = both ? 300 + 8 + 210 + 22 : 300 + 22, H = capY + 12;
-      const at = angleText(deg, st.mode);
-      const f = (x) => (Number.isFinite(x) ? f3(x) : 'undefined');
-      const cap = `<text x="${W / 2}" y="${capY}" text-anchor="middle" font-size="14" font-weight="700">` +
-        `<tspan fill="${COL.ang}">\u03b8 = ${esc(at.main)}</tspan><tspan fill="${COL.sin}" dx="14">sin ${f(v.sin)}</tspan><tspan fill="${COL.cos}" dx="14">cos ${f(v.cos)}</tspan><tspan fill="${COL.tan}" dx="14">tan ${f(v.tan)}</tspan></text>`;
-      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" font-family="'Segoe UI', Helvetica, Arial, sans-serif">` +
-        `<rect width="${W}" height="${H}" rx="12" fill="${COL.bg}"/>` +
-        `<g transform="translate(${ox},0)">${circleMarkup(v, deg)}</g>` +
-        (both ? `<g transform="translate(0,308)">${graphMarkup(v, deg)}</g>` : '') + cap + `</svg>`;
+      EXP.tp = !!opt.tp; EXP.frac = !!opt.frac;
+      try {
+        const ex = EXP.frac ? exactValues(deg) : null, ca = EXP.frac ? commonAngle(deg) : '';
+        const W = both ? 440 : 340, ox = (W - 300) / 2, lines = EXP.frac ? 2 : 1;
+        const capY = (both ? 300 + 8 + 210 : 300) + 22, H = capY + (lines - 1) * 19 + 12;
+        const at = angleText(deg, st.mode);
+        const f = (x) => (Number.isFinite(x) ? f3(x) : 'undefined');
+        const par = (t) => (t ? ` (${t})` : '');
+        const halo = EXP.tp ? ' ' + HALO : '';
+        const parts = [
+          [COL.ang, `\u03b8 = ${at.main}${par(ca)}`],
+          [COL.sin, `sin ${f(v.sin)}${par(ex && ex.sin)}`],
+          [COL.cos, `cos ${f(v.cos)}${par(ex && ex.cos)}`],
+          [COL.tan, `tan ${f(v.tan)}${par(ex && ex.tan)}`],
+        ];
+        const row = (items, y) => `<text x="${W / 2}" y="${y}" text-anchor="middle" font-size="${EXP.frac ? 13 : 14}" font-weight="700"${halo}>` +
+          items.map(([c, t], k) => `<tspan fill="${c}"${k ? ' dx="14"' : ''}>${esc(t)}</tspan>`).join('') + '</text>';
+        const cap = EXP.frac ? row(parts.slice(0, 1), capY) + row(parts.slice(1), capY + 19) : row(parts, capY);
+        return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" font-family="'Segoe UI', Helvetica, Arial, sans-serif">` +
+          (EXP.tp ? '' : `<rect width="${W}" height="${H}" rx="12" fill="${COL.bg}"/>`) +
+          `<g transform="translate(${ox},0)">${circleMarkup(v, deg)}</g>` +
+          (both ? `<g transform="translate(${(W - G.w) / 2},308)">${graphMarkup(v, deg)}</g>` : '') + cap + `</svg>`;
+      } finally { EXP.tp = false; EXP.frac = false; } // the live view is never affected
     }
     const what = () => $('ucWhat').value;
+    const opts = () => ({ tp: $('ucTransp').checked, frac: $('ucFrac').checked });
     function render() {
       const deg = wrap(st.deg), v = values(deg);
       const shown = st.deg >= 360 ? 360 : deg;
@@ -316,8 +344,8 @@
       const c = e.target.closest('[data-copy]');
       if (c) { hooks.copy(c.dataset.copy, 'Value'); return; }
       if (e.target.closest('#ucCopyVec')) { const v = values(st.deg); hooks.copy(`<${f3(v.cos)}, ${f3(v.sin)}>`, 'Unit vector'); return; }
-      if (e.target.closest('#ucCopySvg')) { hooks.copy(exportSvg(what()), 'Unit circle SVG'); return; }
-      if (e.target.closest('#ucInsert')) { if (hooks.insert) hooks.insert(exportSvg(what())); return; }
+      if (e.target.closest('#ucCopySvg')) { hooks.copy(exportSvg(what(), opts()), 'Unit circle SVG'); return; }
+      if (e.target.closest('#ucInsert')) { if (hooks.insert) hooks.insert(exportSvg(what(), opts())); return; }
       if (e.target.closest('#ucPlay')) { timer ? stop() : play(); }
     });
     function play() {
@@ -351,6 +379,8 @@
       if (e.key === 'Enter') { angIn.blur(); }
       if (e.key === 'Escape') { angIn.value = angleInput(st.deg >= 360 ? 360 : wrap(st.deg), st.mode); angIn.classList.remove('bad'); angIn.blur(); }
     });
+    $('ucTransp').checked = !!st.tp; $('ucFrac').checked = !!st.frac;
+    for (const [id, k] of [['ucTransp', 'tp'], ['ucFrac', 'frac']]) $(id).addEventListener('change', () => { st[k] = $(id).checked; hooks.save(); });
     presets();
     render();
     return { render, stop, presets };

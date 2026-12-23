@@ -196,3 +196,6 @@ Click two points (or drag) to measure between them: ShareV draws the extension l
 
 ## Captures never replace an open picture
 The root cause of captures appearing in (and replacing the picture of) other windows was Tauri's `listen`, which hears events sent to any window; the `editor-load` event now carries its target window's label and every other window ignores it. A new capture is handed to a blank editor window, or to a new one. If a window that already shows a picture is ever sent a capture (a race between "this window is blank" bookkeeping and the page loading), it passes the capture to a new window instead of loading it over its own content.
+
+## Unit circle picture options
+Next to **Copy SVG / Insert** in the Unit circle tab: **Transparent** leaves out the dark background (lines get a thin dark outline on the text so it stays readable on any screenshot), and **(Fractions)** adds exact values in parentheses, e.g. `(0.866, 0.5)` with `(√3/2, 1/2)` underneath, `sin 0.5 (1/2)`, and `θ = 30° (π/6)`. Both settings are remembered; the live view is unaffected.

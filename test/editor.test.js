@@ -806,6 +806,17 @@ const SHOT = process.env.SHOT; // optional screenshot path
     const copiedSvg = await page.evaluate(() => window.__copied);
     assert.ok(/^<svg[^>]*viewBox="0 0 440/.test(copiedSvg) && copiedSvg.includes('sin 0.707') && copiedSvg.includes('<path'), 'SVG copied (circle + curves + caption)');
     assert.ok(await page.evaluate((s) => new DOMParser().parseFromString(s, 'image/svg+xml').querySelector('parsererror') === null, copiedSvg), 'valid XML');
+    // transparent + fractions
+    await page.fill('#ucAngIn', '45'); await page.press('#ucAngIn', 'Enter');
+    await page.check('#ucTransp'); await page.check('#ucFrac');
+    await page.click('#ucCopySvg');
+    const tpSvg = await page.evaluate(() => window.__copied);
+    assert.ok(!tpSvg.includes('fill="#0b1220"') && !/<rect width="(300|440)"/.test(tpSvg), 'no background rectangle');
+    assert.ok(tpSvg.includes('(\u221a2/2)') && tpSvg.includes('(\u03c0/4)'), 'exact values in parentheses: ' + tpSvg.slice(-500));
+    assert.ok(await page.evaluate((s) => new DOMParser().parseFromString(s, 'image/svg+xml').querySelector('parsererror') === null, tpSvg), 'valid XML');
+    assert.ok(await page.evaluate(() => document.querySelector('#ucCircle rect')) !== null, 'the live view keeps its background');
+    await page.uncheck('#ucTransp'); await page.uncheck('#ucFrac');
+    await page.click('#ucCopySvg');
     const nShapes = await page.evaluate(() => window.__state.shapes.length);
     await page.evaluate(async (txt) => { const dt = new DataTransfer(); dt.setData('text/plain', txt); document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true })); }, copiedSvg);
     assert.strictEqual(await page.evaluate(() => window.__state.shapes.length), nShapes + 1, 'Ctrl+V of SVG text places it on the screenshot');

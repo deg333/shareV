@@ -11,7 +11,7 @@
   const st = {
     calc: { deg: true, memory: 0, history: [] },           // history: {expr, res, raw}
     conv: { cat: 'Length', from: 'Millimeter', to: 'Inch', val: '100', digits: 8, history: [] }, // history: {cat, from, to, a, b}
-    trig: { deg: 45, mode: 'deg' },                          // unit circle tab (angle in degrees, display unit)
+    trig: { deg: 45, mode: 'deg', tp: false, frac: false },                          // unit circle tab (angle in degrees, display unit)
     tab: 'calc',
   };
   function loadLocal() { try { setState(JSON.parse(localStorage.getItem(KEY) || 'null')); } catch { /* ignore */ } }
@@ -37,6 +37,7 @@
     if (o.trig && typeof o.trig === 'object') {
       st.trig.deg = Number.isFinite(o.trig.deg) ? Math.min(360, Math.max(0, o.trig.deg)) : 45;
       st.trig.mode = ['deg', 'rad', 'tau'].includes(o.trig.mode) ? o.trig.mode : 'deg';
+      st.trig.tp = !!o.trig.tp; st.trig.frac = !!o.trig.frac;
     }
     if (o.tab === 'calc' || o.tab === 'conv' || o.tab === 'trig') st.tab = o.tab;
     if (built) { syncCalc(); syncConv(); if (uc) { uc.presets(); uc.render(); } showTab(st.tab); }

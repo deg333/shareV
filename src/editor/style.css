@@ -325,3 +325,6 @@ button.emojibtn img { width: 22px; height: 22px; display: block; }
 #viewTrig .ucinrow select { height: 26px; background: #172139; color: #b9c5de; border: 1px solid #243455; border-radius: 6px; font-size: 12px; }
 #viewTrig .ucinrow button { height: 26px; padding: 0 9px; background: #172139; border: 1px solid #243455; border-radius: 6px; color: #dfe6f3; font-size: 12px; }
 #viewTrig .ucact .ucfill { color: #8b99b5; font-size: 12px; }
+#viewTrig .ucact label.chk { display: inline-flex; align-items: center; gap: 4px; color: #b9c5de; font-size: 12px; white-space: nowrap; }
+#viewTrig .ucact { flex-wrap: wrap; row-gap: 4px; }
+#viewTrig .ucact button { white-space: nowrap; }
