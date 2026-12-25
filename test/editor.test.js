@@ -699,6 +699,22 @@ const SHOT = process.env.SHOT; // optional screenshot path
     assert.strictEqual(await page.evaluate(() => window.__state.bg), before, 'the open picture is untouched');
   }
 
+  // ---- tools stay active after drawing
+  {
+    const n0 = await page.evaluate(() => window.__state.shapes.length);
+    await page.evaluate(() => window.__sharev.setTool('arrow'));
+    const box = await page.locator('#svg').boundingBox();
+    for (let i = 0; i < 3; i++) {
+      await page.mouse.move(box.x + 60, box.y + 60 + i * 40); await page.mouse.down();
+      await page.mouse.move(box.x + 200, box.y + 80 + i * 40, { steps: 3 }); await page.mouse.up();
+    }
+    assert.strictEqual(await page.evaluate(() => window.__state.shapes.length), n0 + 3, 'three arrows in a row');
+    assert.strictEqual(await page.evaluate(() => window.__state.tool), 'arrow', 'arrow tool is still active');
+    await page.keyboard.press('Escape');
+    assert.strictEqual(await page.evaluate(() => window.__state.tool), 'select', 'Esc returns to Select');
+    await page.evaluate(() => { window.__state.shapes.length = window.__state.shapes.length - 3; });
+  }
+
   // ---- dimension tool
   {
     await page.evaluate(() => { window.__state.shapes = []; window.__state.sel = null; });
@@ -724,6 +740,7 @@ const SHOT = process.env.SHOT; // optional screenshot path
     assert.strictEqual(await page.evaluate(() => window.__state.scale.ppu), 40);
     await page.selectOption('#pDimDec', '2');
     assert.ok(/>5\.00 mm</.test(await page.evaluate(() => window.__sharev.buildSvg())), 'decimals');
+    await page.evaluate(() => window.__sharev.setTool('select')); // the dimension tool stays active after drawing (V / Esc return to Select)
     // offset handle
     const off0 = (await dims())[0].off;
     const hnd = await page.locator('#ui [data-h="off"]').boundingBox();

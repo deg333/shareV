@@ -1037,8 +1037,7 @@ function finishBezier() {
     state.sel = null;
   } else {
     pushUndo(state.bzPre);
-    state.sel = s.id;
-    setTool('select');
+    state.sel = s.id; // the curve tool stays active too
   }
   render();
 }
@@ -1135,7 +1134,7 @@ svg.addEventListener('pointerdown', (e) => {
     const q = e.shiftKey ? snap45({ x: s.x1, y: s.y1 }, p) : p;
     s.x2 = q.x; s.y2 = q.y;
     if (Math.hypot(s.x2 - s.x1, s.y2 - s.y1) < 4) { state.shapes = state.shapes.filter((x) => x !== s); state.sel = null; render(); return; }
-    setTool('select'); state.sel = s.id; pushUndo(dpre); render(); syncProps();
+    state.sel = s.id; pushUndo(dpre); render(); syncProps();
     e.preventDefault();
     return;
   }
@@ -1308,9 +1307,9 @@ function endDrag() {
       keep = Math.hypot(s.x2 - s.x1, s.y2 - s.y1) >= 4;
     }
     if (!keep) { state.shapes = state.shapes.filter((x) => x !== s); state.sel = null; render(); return; }
-    setTool('select');
+    // tools stay active so several shapes can be drawn in a row (Esc or V returns to Select); text goes straight into editing
+    if (TEXTY.has(s.type)) { setTool('select'); state.sel = s.id; render(); startEdit(s, d.pre, true); return; }
     state.sel = s.id;
-    if (TEXTY.has(s.type)) { render(); startEdit(s, d.pre, true); return; }
     pushUndo(d.pre);
     render(); syncProps();
   } else {

@@ -202,3 +202,6 @@ Next to **Copy SVG / Insert** in the Unit circle tab: **Transparent** leaves out
 
 ## Reference chart
 The Unit circle tab has a collapsible **Reference chart** (degrees inside the ring, radians every 0.1 outside, π / τ / turn fractions for the common angles, and the +/− sign of sin, cos, tan, cot, sec, csc in each quadrant). Choose **Reference chart** in the SVG drop-down and use **Copy SVG** / **Insert**; **Transparent** removes its white background.
+
+## Tools stay active
+After drawing a shape the tool stays selected, so you can draw several arrows, boxes, dimensions, curves… in a row. Press **Esc** or **V** (or click the Select button) to go back to selecting and editing. Text tools still jump straight into editing the new text.
