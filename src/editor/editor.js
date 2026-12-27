@@ -73,6 +73,12 @@ function bounds(s) {
     const x = Math.min(...xs), y = Math.min(...ys);
     return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
   }
+  if (s.type === 'adim') {
+    const g = adimGeom(s), pts = [{ x: s.x, y: s.y }, { x: s.x1, y: s.y1 }, { x: s.x2, y: s.y2 }, ...g.corners];
+    for (let i = 0; i <= 8; i++) pts.push(g.at(g.a1 + (g.d * i) / 8));
+    const xs = pts.map((q) => q.x), ys = pts.map((q) => q.y), x = Math.min(...xs), y = Math.min(...ys);
+    return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
+  }
   if (s.type === 'line' || s.type === 'arrow') {
     return { x: Math.min(s.x1, s.x2), y: Math.min(s.y1, s.y2), w: Math.abs(s.x2 - s.x1), h: Math.abs(s.y2 - s.y1) };
   }
@@ -161,6 +167,56 @@ function dimSvg(s, hit) {
   const pts = [[s.x1, s.y1, g.a2.x, g.a2.y], [s.x2, s.y2, g.b2.x, g.b2.y], [g.a2.x, g.a2.y, g.b2.x, g.b2.y]].map((q) => `<line class="hit" x1="${num(q[0])}" y1="${num(q[1])}" x2="${num(q[2])}" y2="${num(q[3])}" stroke="transparent" stroke-width="12"/>`).join('');
   const poly = `<polygon class="hit" points="${t.corners.map((c) => num(c.x) + ',' + num(c.y)).join(' ')}" fill="transparent"/>`;
   return pts + poly + inner;
+}
+
+// ------------------------------------------------------------------ angle dimensions (vertex + two points: arc with arrows and a degree label)
+const normAng = (a) => { while (a > Math.PI) a -= 2 * Math.PI; while (a <= -Math.PI) a += 2 * Math.PI; return a; };
+/** angle between the two rays, arc geometry and the label frame */
+function adimGeom(s) {
+  const a1 = Math.atan2(s.y1 - s.y, s.x1 - s.x), a2 = Math.atan2(s.y2 - s.y, s.x2 - s.x);
+  const d = normAng(a2 - a1), sgn = d >= 0 ? 1 : -1, r = Math.max(6, +s.r || 50), am = a1 + d / 2;
+  const at = (a, rr = r) => ({ x: s.x + rr * Math.cos(a), y: s.y + rr * Math.sin(a) });
+  const lw = measure(adimLabel(s, (Math.abs(d) * 180) / Math.PI), s.size, false) + 8;
+  const dist = r + 8 + Math.abs(Math.cos(am)) * lw / 2 + Math.abs(Math.sin(am)) * s.size * 0.6;
+  const m = { x: s.x + Math.cos(am) * dist, y: s.y + Math.sin(am) * dist };
+  return { a1, a2, d, sgn, r, am, deg: (Math.abs(d) * 180) / Math.PI, p1: at(a1), p2: at(a1 + d), mid: at(am), at, lw, m,
+    corners: [{ x: m.x - lw / 2, y: m.y - s.size * 0.75 }, { x: m.x + lw / 2, y: m.y - s.size * 0.75 }, { x: m.x + lw / 2, y: m.y + s.size * 0.45 }, { x: m.x - lw / 2, y: m.y + s.size * 0.45 }] };
+}
+const adimLabel = (s, deg) => (s.label && s.label.trim() ? s.label : `${+deg.toFixed(1)}\u00b0`);
+function adimSvg(s, hit) {
+  const g = adimGeom(s), rays = Math.hypot(s.x1 - s.x, s.y1 - s.y) >= 1.5 || Math.hypot(s.x2 - s.x, s.y2 - s.y) >= 1.5;
+  if (!rays) return '';
+  const ol = Math.max(0, +s.ol || 0), olc = s.olc || '#ffffff', ok = g.deg > 0.2 && Math.hypot(s.x2 - s.x, s.y2 - s.y) >= 1.5 && Math.hypot(s.x1 - s.x, s.y1 - s.y) >= 1.5;
+  const arcLen = (g.deg * Math.PI / 180) * g.r, L = Math.max(3, Math.min(s.hz || 14, arcLen / 3)), hw = L * 0.19;
+  const body = (col, sw, hsw) => {
+    const stk = `stroke="${col}" stroke-width="${num(sw)}" stroke-linecap="round"`;
+    let o = '';
+    // the two rays run a little past the arc
+    for (const [qx, qy] of [[s.x1, s.y1], [s.x2, s.y2]]) {
+      const len = Math.hypot(qx - s.x, qy - s.y); if (len < 1.5) continue;
+      const k = Math.max(len, g.r + 10) / len;
+      o += `<line x1="${num(s.x)}" y1="${num(s.y)}" x2="${num(s.x + (qx - s.x) * k)}" y2="${num(s.y + (qy - s.y) * k)}" ${stk}/>`;
+    }
+    if (!ok) return o;
+    o += `<path d="M${num(g.p1.x)} ${num(g.p1.y)}A${num(g.r)} ${num(g.r)} 0 0 ${g.sgn > 0 ? 1 : 0} ${num(g.p2.x)} ${num(g.p2.y)}" fill="none" ${stk}/>`;
+    const T = (a) => [-Math.sin(a), Math.cos(a)];
+    const head = (pt, ux, uy) => { const bx = pt.x - ux * L, by = pt.y - uy * L;
+      return `<path d="M${num(pt.x)} ${num(pt.y)}L${num(bx - uy * hw)} ${num(by + ux * hw)}L${num(bx + uy * hw)} ${num(by - ux * hw)}Z" fill="${col}" stroke="${col}" stroke-width="${num(hsw)}" stroke-linejoin="round"/>`; };
+    const [t1x, t1y] = T(g.a1), [t2x, t2y] = T(g.a2);
+    o += head(g.p1, -g.sgn * t1x, -g.sgn * t1y) + head(g.p2, g.sgn * t2x, g.sgn * t2y);
+    return o;
+  };
+  let out = (ol > 0 ? body(olc, s.sw + 2 * ol, 1 + 2 * ol) : '') + body(s.stroke, s.sw, 1);
+  const halo = ol > 0 ? olc : lumaOf(s.tc) > 0.55 ? '#000000' : '#ffffff';
+  if (ok && !s._editing) {
+    out += `<text x="${num(g.m.x)}" y="${num(g.m.y + s.size * 0.33)}" text-anchor="middle" font-family="${esc(FONT)}" font-size="${s.size}" fill="${s.tc}"${opAttr('fill-opacity', s.ta)} stroke="${halo}" stroke-opacity="${ol > 0 ? 1 : 0.75}" stroke-width="${3 + ol}" stroke-linejoin="round" paint-order="stroke" xml:space="preserve">${esc(adimLabel(s, g.deg))}</text>`;
+  }
+  const inner = (s.sa ?? 1) < 1 ? `<g opacity="${num(s.sa)}">${out}</g>` : out;
+  if (!hit) return inner;
+  const hl = (qx, qy) => `<line class="hit" x1="${num(s.x)}" y1="${num(s.y)}" x2="${num(qx)}" y2="${num(qy)}" stroke="transparent" stroke-width="12"/>`;
+  const arc = ok ? `<path class="hit" d="M${num(g.p1.x)} ${num(g.p1.y)}A${num(g.r)} ${num(g.r)} 0 0 ${g.sgn > 0 ? 1 : 0} ${num(g.p2.x)} ${num(g.p2.y)}" fill="none" stroke="transparent" stroke-width="12"/>` : '';
+  const poly = ok ? `<polygon class="hit" points="${g.corners.map((c) => num(c.x) + ',' + num(c.y)).join(' ')}" fill="transparent"/>` : '';
+  return hl(s.x1, s.y1) + hl(s.x2, s.y2) + arc + poly + inner;
 }
 
 function balloonPath(s) {
@@ -340,6 +396,8 @@ function shapeInner(s, hit) {
       return strokeShape(s, hit);
     case 'dim':
       return dimSvg(s, hit);
+    case 'adim':
+      return adimSvg(s, hit);
     case 'text': {
       layout(s);
       const t = textEls(s, s.x, s.y);
@@ -572,10 +630,11 @@ function render() {
   updateButtons();
 }
 
-const HANDLE_CURSOR = { nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize', n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize', p1: 'move', p2: 'move', off: 'move', tail: 'move' };
+const HANDLE_CURSOR = { nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize', n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize', p1: 'move', p2: 'move', off: 'move', tail: 'move', v: 'move', r: 'move' };
 function handlePoints(s) {
   if (s.type === 'line' || s.type === 'arrow') return { p1: [s.x1, s.y1], p2: [s.x2, s.y2] };
   if (s.type === 'dim') { const g = dimGeom(s); return { p1: [s.x1, s.y1], p2: [s.x2, s.y2], off: [(g.a2.x + g.b2.x) / 2, (g.a2.y + g.b2.y) / 2] }; }
+  if (s.type === 'adim') { const g = adimGeom(s); return { v: [s.x, s.y], p1: [s.x1, s.y1], p2: [s.x2, s.y2], r: [g.mid.x, g.mid.y] }; }
   if (!BOX.has(s.type)) return {};
   const { x, y, w, h } = bounds(s);
   const hp = { nw: [x, y], n: [x + w / 2, y], ne: [x + w, y], e: [x + w, y + h / 2], se: [x + w, y + h], s: [x + w / 2, y + h], sw: [x, y + h], w: [x, y + h / 2] };
@@ -650,8 +709,8 @@ function fit() {
 
 // A .svg file the user opens is untrusted input: its embedded shape list ends up in innerHTML attribute templates,
 // so every value is forced back into the shape it should have (known type, finite numbers, plain colours, text as text).
-const SHAPE_TYPES = new Set(['rect', 'ellipse', 'line', 'arrow', 'pen', 'bezier', 'text', 'textbox', 'balloon', 'highlight', 'blur', 'pixelate', 'step', 'emoji', 'ocr', 'dim']);
-const NUM_KEYS = ['ol', 'off', 'id', 'x', 'y', 'w', 'h', 'x1', 'y1', 'x2', 'y2', 'tx', 'ty', 'size', 'sw', 'sa', 'fa', 'ta', 'shz', 'hz', 'amt', 'n', 'cx', 'cy'];
+const SHAPE_TYPES = new Set(['rect', 'ellipse', 'line', 'arrow', 'pen', 'bezier', 'text', 'textbox', 'balloon', 'highlight', 'blur', 'pixelate', 'step', 'emoji', 'ocr', 'dim', 'adim']);
+const NUM_KEYS = ['ol', 'off', 'id', 'x', 'y', 'w', 'h', 'x1', 'y1', 'x2', 'y2', 'tx', 'ty', 'r', 'size', 'sw', 'sa', 'fa', 'ta', 'shz', 'hz', 'amt', 'n', 'cx', 'cy'];
 const COLOR_RE = /^(#[0-9a-fA-F]{3,8}|none|[a-zA-Z]{3,20}|rgba?\(\s*[\d.]+%?\s*(,\s*[\d.]+%?\s*){2,3}\))$/;
 function cleanShapes(list) {
   if (!Array.isArray(list)) return [];
@@ -781,6 +840,7 @@ const DEFAULT_OPTS = {
   blur: { amt: 12 },
   pixelate: { amt: 12 },
   dim: { stroke: RED, sw: 2, tc: RED, size: 20, hz: 14, off: 36, ol: 0, olc: WHITE },
+  adim: { stroke: RED, sw: 2, tc: RED, size: 20, hz: 14, ol: 0, olc: WHITE },
   step: { fill: RED, tc: WHITE, size: 36, stroke: WHITE, sw: 0 }, // numbered red circle
 };
 const OPTS_KEY = 'sharev.toolopts.v1';
@@ -846,6 +906,7 @@ const RELEVANT = {
   text: ['text', 'stroke', 'width', 'size', 'bold', 'align'], textbox: BOXY, balloon: BOXY, highlight: ['stroke', 'fill', 'width'],
   step: ['fill', 'text', 'stroke', 'width', 'size', 'num'],
   dim: ['stroke', 'width', 'text', 'size', 'headSize', 'dimOl', 'dimOlC', 'dimLen', 'dimPpu', 'dimUnit', 'dimDec'],
+  adim: ['stroke', 'width', 'text', 'size', 'headSize', 'dimOl', 'dimOlC'],
   blur: ['amount'], pixelate: ['amount'], ocr: [], emoji: ['size', 'emoji'],
 };
 for (const k of Object.keys(RELEVANT)) if (SHADOWY.has(k)) RELEVANT[k] = [...RELEVANT[k], 'shadow', 'shadowSize'];
@@ -894,7 +955,7 @@ function loadOpts(type) {
   if ('sw' in o) P.width.value = o.sw;
   if ('size' in o) P.size.value = o.size;
   if ('bold' in o) P.bold.checked = o.bold;
-  if (type === 'dim') { P.headSize.value = o.hz; P.dimOl.value = o.ol || 0; P.dimOlC.value = o.olc || '#ffffff'; }
+  if (type === 'dim' || type === 'adim') { P.headSize.value = o.hz; P.dimOl.value = o.ol || 0; P.dimOlC.value = o.olc || '#ffffff'; }
   P.align.value = o.al || 'left';
   P.strokeA.value = Math.round((o.sa ?? 1) * 100);
   P.fillA.value = Math.round((o.fa ?? 1) * 100);
@@ -921,7 +982,7 @@ function syncProps() {
     if ('amt' in s) P.amount.value = s.amt;
     if (s.type === 'emoji') P.size.value = Math.round(s.w);
     if (SHADOWY.has(s.type)) { P.shadow.checked = !!s.sh; P.shadowSize.value = s.shz || 4; }
-    if (s.type === 'dim') { P.headSize.value = s.hz || 14; P.dimOl.value = s.ol || 0; P.dimOlC.value = s.olc || '#ffffff'; }
+    if (s.type === 'dim' || s.type === 'adim') { P.headSize.value = s.hz || 14; P.dimOl.value = s.ol || 0; P.dimOlC.value = s.olc || '#ffffff'; }
     if (HEADY.has(s.type)) { P.headStart.checked = headOn(s, false); P.headEnd.checked = headOn(s, true); P.headSize.value = Math.round(headLen(s)); }
   }
   updateControls();
@@ -976,7 +1037,7 @@ function applyProp(s, key, v, store) {
       case 'stroke': if ('stroke' in s) s.stroke = v; break;
       case 'fill': if (s.type === 'highlight' || (s.fill && s.fill !== 'none')) s.fill = v; break;
       case 'fillOn': if (s.type !== 'highlight' && 'fill' in s) s.fill = v ? P.fill.value : 'none'; break;
-      case 'text': if (TEXTY.has(s.type) || s.type === 'dim') s.tc = v; break;
+      case 'text': if (TEXTY.has(s.type) || s.type === 'dim' || s.type === 'adim') s.tc = v; break;
       case 'width': if ('sw' in s) s.sw = clamp(+v || 0, ['text', 'highlight', 'step'].includes(s.type) ? 0 : 1, 60); break;
       case 'size':
         if (s.type === 'emoji') { const n = clamp(+v || 8, 8, 4000); s.x += (s.w - n) / 2; s.y += (s.h - n) / 2; s.w = s.h = n; }
@@ -993,9 +1054,9 @@ function applyProp(s, key, v, store) {
       case 'textA': s.ta = store; break;
       case 'headStart': if (HEADY.has(s.type)) s.hs = v; break;
       case 'headEnd': if (HEADY.has(s.type)) s.he = v; break;
-      case 'dimOl': if (s.type === 'dim') s.ol = clamp(+v || 0, 0, 20); break;
-      case 'dimOlC': if (s.type === 'dim') s.olc = v; break;
-      case 'headSize': if (HEADY.has(s.type)) s.hz = clamp(+v || 20, 4, 200); else if (s.type === 'dim') s.hz = clamp(+v || 14, 4, 200); break;
+      case 'dimOl': if (s.type === 'dim' || s.type === 'adim') s.ol = clamp(+v || 0, 0, 20); break;
+      case 'dimOlC': if (s.type === 'dim' || s.type === 'adim') s.olc = v; break;
+      case 'headSize': if (HEADY.has(s.type)) s.hz = clamp(+v || 20, 4, 200); else if (s.type === 'dim' || s.type === 'adim') s.hz = clamp(+v || 14, 4, 200); break;
     }
   }
 }
@@ -1013,9 +1074,18 @@ function cancelDim() {
   state.shapes = state.shapes.filter((x) => x !== d.s); state.sel = null;
   render();
 }
+/** an angle dimension is made with three clicks: vertex, first point, second point */
+function cancelAdim() {
+  const d = state.adimPending;
+  if (!d) return;
+  state.adimPending = null;
+  state.shapes = state.shapes.filter((x) => x !== d.s); state.sel = null;
+  render();
+}
 function setTool(t) {
   commitEdit();
   if (t !== 'dim') cancelDim();
+  if (t !== 'adim') cancelAdim();
   finishBezier();
   state.tool = t;
   document.querySelectorAll('[data-tool]').forEach((b) => b.classList.toggle('on', b.dataset.tool === t));
@@ -1072,6 +1142,8 @@ function newShape0(tool, p) {
       return { ...base, x: p.x, y: p.y, w: 0, h: 0, tx: p.x, ty: p.y, stroke: o.stroke, sw: o.sw, fill: filled, ...txt };
     case 'dim':
       return { ...base, x1: p.x, y1: p.y, x2: p.x, y2: p.y, off: o.off ?? 36, stroke: o.stroke, sw: o.sw, tc: o.tc, size: o.size, hz: o.hz };
+    case 'adim':
+      return { ...base, x: p.x, y: p.y, x1: p.x, y1: p.y, x2: p.x, y2: p.y, r: 50, stroke: o.stroke, sw: o.sw, tc: o.tc, size: o.size, hz: o.hz };
     case 'highlight':
       return { ...base, x: p.x, y: p.y, w: 0, h: 0, fill: o.fill, stroke: o.stroke, sw: o.sw };
     case 'blur': case 'pixelate':
@@ -1138,6 +1210,30 @@ svg.addEventListener('pointerdown', (e) => {
     e.preventDefault();
     return;
   }
+  if (state.tool === 'adim') { // click 1: vertex, click 2: end of the first ray, click 3: end of the second ray
+    const pd = state.adimPending;
+    if (!pd) {
+      const s = newShape('adim', p);
+      state.shapes.push(s); state.sel = s.id;
+      state.adimPending = { s, pre, stage: 1 };
+      render(); flash('Angle: click a point on the first line (Esc cancels)');
+    } else {
+      const { s } = pd, q = e.shiftKey ? snap45({ x: s.x, y: s.y }, p) : p;
+      if (pd.stage === 1) {
+        if (Math.hypot(q.x - s.x, q.y - s.y) >= 6) { s.x1 = q.x; s.y1 = q.y; s.x2 = q.x; s.y2 = q.y; pd.stage = 2; flash('Angle: click a point on the second line'); }
+      } else if (Math.hypot(q.x - s.x, q.y - s.y) >= 6) {
+        s.x2 = q.x; s.y2 = q.y;
+        const g = adimGeom(s);
+        s.r = Math.round(clamp(Math.min(Math.hypot(s.x1 - s.x, s.y1 - s.y), Math.hypot(s.x2 - s.x, s.y2 - s.y)) * 0.7, 24, 130));
+        state.adimPending = null; state.sel = s.id;
+        if (g.deg < 0.2) { state.shapes = state.shapes.filter((x) => x !== s); state.sel = null; } else pushUndo(pd.pre);
+        syncProps();
+      }
+      render();
+    }
+    e.preventDefault();
+    return;
+  }
   if (state.tool === 'bezier') {
     let s = state.bz;
     if (!s) {
@@ -1166,7 +1262,7 @@ svg.addEventListener('pointerdown', (e) => {
       const id = +hitEl.dataset.id;
       // double-click detected here: render() rebuilds the shapes between mouse-down and mouse-up, so the browser's own dblclick is unreliable
       const hs = byId(id);
-      if (!additive && hs && (TEXTY.has(hs.type) || hs.type === 'dim') && lastDown && lastDown.id === id && e.timeStamp - lastDown.t < 450 && Math.hypot(e.clientX - lastDown.x, e.clientY - lastDown.y) < 6) {
+      if (!additive && hs && (TEXTY.has(hs.type) || hs.type === 'dim' || hs.type === 'adim') && lastDown && lastDown.id === id && e.timeStamp - lastDown.t < 450 && Math.hypot(e.clientX - lastDown.x, e.clientY - lastDown.y) < 6) {
         lastDown = null; state.sel = id; render(); startEdit(hs, pre, false); e.preventDefault();
         return;
       }
@@ -1208,6 +1304,11 @@ svg.addEventListener('pointermove', (e) => {
   $('stPos').textContent = state.loaded ? `${Math.round(p.x)}, ${Math.round(p.y)}` : '';
   if (!drag) {
     if (state.bz) { state.bzHover = p; renderUI(); }
+    if (state.adimPending) {
+      const { s, stage } = state.adimPending, q = e.shiftKey ? snap45({ x: s.x, y: s.y }, p) : p;
+      if (stage === 1) { s.x1 = q.x; s.y1 = q.y; s.x2 = q.x; s.y2 = q.y; } else { s.x2 = q.x; s.y2 = q.y; s.r = Math.round(clamp(Math.min(Math.hypot(s.x1 - s.x, s.y1 - s.y), Math.hypot(q.x - s.x, q.y - s.y)) * 0.7, 24, 130)); }
+      render();
+    }
     if (state.dimPending) { const d = state.dimPending.s, q = e.shiftKey ? snap45({ x: d.x1, y: d.y1 }, p) : p; d.x2 = q.x; d.y2 = q.y; render(); }
     return;
   }
@@ -1253,6 +1354,11 @@ svg.addEventListener('pointermove', (e) => {
       s.w = s.h = size;
       s.x = h.includes('w') ? ax - size : ax;
       s.y = h.includes('n') ? ay - size : ay;
+    } else if (s.type === 'adim') {
+      if (h === 'v') { s.x = p.x; s.y = p.y; }
+      else if (h === 'p1') { const q = e.shiftKey ? snap45({ x: s.x, y: s.y }, p) : p; s.x1 = q.x; s.y1 = q.y; }
+      else if (h === 'p2') { const q = e.shiftKey ? snap45({ x: s.x, y: s.y }, p) : p; s.x2 = q.x; s.y2 = q.y; }
+      else if (h === 'r') s.r = clamp(Math.hypot(p.x - s.x, p.y - s.y), 8, 4000);
     } else if (h === 'off') { const dg = dimGeom(o); s.off = (p.x - o.x1) * dg.nx + (p.y - o.y1) * dg.ny; }
     else if (h === 'p1') { const q = e.shiftKey ? snap45({ x: o.x2, y: o.y2 }, p) : p; s.x1 = q.x; s.y1 = q.y; }
     else if (h === 'p2') { const q = e.shiftKey ? snap45({ x: o.x1, y: o.y1 }, p) : p; s.x2 = q.x; s.y2 = q.y; }
@@ -1331,14 +1437,14 @@ svg.addEventListener('dblclick', (e) => {
   let el = e.target.closest && e.target.closest('[data-id]');
   if (!el) el = document.elementsFromPoint(e.clientX, e.clientY).map((n) => n.closest && n.closest('[data-id]')).find(Boolean);
   const s = el && byId(+el.dataset.id);
-  if (s && (TEXTY.has(s.type) || s.type === 'dim') && state.tool === 'select') startEdit(s, snapshot(), false);
+  if (s && (TEXTY.has(s.type) || s.type === 'dim' || s.type === 'adim') && state.tool === 'select') startEdit(s, snapshot(), false);
 });
 
 // ------------------------------------------------------------------ text editing
 let editing = null; // {s, pre, isNew}
 /** a dimension's label is edited in a small centred box; empty = back to the measured value */
 function positionDimEditor(s) {
-  const z = state.zoom, t = dimText(s, dimGeom(s));
+  const z = state.zoom, t = s.type === 'adim' ? (() => { const g = adimGeom(s); return { mx: g.m.x, my: g.m.y + s.size * 0.45, w: g.lw }; })() : dimText(s, dimGeom(s));
   ta.style.fontSize = s.size * z + 'px'; ta.style.fontWeight = 'normal'; ta.style.textAlign = 'center'; ta.style.color = s.tc;
   ta.style.webkitTextStroke = '0';
   const w = Math.max(140, t.w + 40) * z;
@@ -1347,7 +1453,7 @@ function positionDimEditor(s) {
 }
 function positionEditor(s) {
   if (!s) return;
-  if (s.type === 'dim') return positionDimEditor(s);
+  if (s.type === 'dim' || s.type === 'adim') return positionDimEditor(s);
   const z = state.zoom;
   layout(s);
   ta.style.fontSize = s.size * z + 'px';
@@ -1374,8 +1480,9 @@ function startEdit(s, pre, isNew) {
   s._editing = true;
   state.sel = s.id;
   ta.hidden = false;
-  ta.value = s.type === 'dim' ? s.label || '' : s.text;
-  ta.placeholder = s.type === 'dim' ? dimAuto(s) : '';
+  const dimy = s.type === 'dim' || s.type === 'adim';
+  ta.value = dimy ? s.label || '' : s.text;
+  ta.placeholder = s.type === 'dim' ? dimAuto(s) : s.type === 'adim' ? adimLabel({ size: 1 }, adimGeom(s).deg) : '';
   render();
   positionEditor(s);
   ta.focus();
@@ -1387,7 +1494,7 @@ function commitEdit() {
   editing = null;
   s._editing = false;
   ta.hidden = true;
-  if (s.type === 'dim') {
+  if (s.type === 'dim' || s.type === 'adim') {
     const v = ta.value.trim();
     if (v) s.label = v; else delete s.label;
     pushUndo(pre); render(); syncProps();
@@ -1405,7 +1512,7 @@ function commitEdit() {
 ta.addEventListener('input', () => {
   const s = editing && editing.s;
   if (!s) return;
-  if (s.type === 'dim') return;
+  if (s.type === 'dim' || s.type === 'adim') return;
   s.text = ta.value;
   ann.innerHTML = state.shapes.filter((x) => !FX.has(x.type)).map((x) => shapeSvg(x, true)).join('');
   renderUI();
@@ -1870,7 +1977,7 @@ loadHotkeys();
 // ------------------------------------------------------------------ keyboard shortcut help
 const SHORTCUTS = [
   ['Tools', [['Select / move', 'V'], ['Rectangle', 'R'], ['Ellipse', 'E'], ['Line', 'L'], ['Arrow', 'A'], ['Pen (bezier curves)', 'P'], ['Freehand (smoothed)', 'F'],
-    ['Text', 'T'], ['Text box', 'B'], ['Balloon', 'C'], ['Step number', 'N'], ['Dimension (click two points; drag the middle handle to move the dimension line)', 'D'], ['Highlight', 'H'], ['Calculator / unit converter sidebar', 'F2'], ['Crank & slider simulator', 'F3'], ['Blur region', 'U'], ['Pixelate region', 'X'], ['Recognise text in region (OCR)', 'O'], ['Emoji stamp', 'M']]],
+    ['Text', 'T'], ['Text box', 'B'], ['Balloon', 'C'], ['Step number', 'N'], ['Dimension (click two points; drag the middle handle to move the dimension line)', 'D'], ['Angle dimension (click the vertex, then a point on each line; drag the middle handle for the arc size)', 'G'], ['Highlight', 'H'], ['Calculator / unit converter sidebar', 'F2'], ['Crank & slider simulator', 'F3'], ['Blur region', 'U'], ['Pixelate region', 'X'], ['Recognise text in region (OCR)', 'O'], ['Emoji stamp', 'M']]],
   ['Selecting', [['Select several', 'Drag a box, or Shift/Ctrl + click'], ['Select all', 'Ctrl + A'], ['Deselect / back to Select', 'Esc'], ['Edit text of selected / dimension label', 'Enter / double-click']]],
   ['Style', [['Copy style of selected shape', 'Ctrl + Shift + C'], ['Paste style onto selection', 'Ctrl + Shift + V'], ['Style painter tool', 'K'], ['Context menu with these and more', 'right-click a shape']]],
   ['Editing the selection', [['Nudge 1 px', '← ↑ → ↓'], ['Nudge 10 px', 'Shift + arrow keys'], ['Duplicate', 'Ctrl + D'], ['Bring to front', 'Ctrl + ]'],
@@ -2041,7 +2148,7 @@ stage.addEventListener('wheel', (e) => {
 }, { passive: false });
 addEventListener('resize', () => { if (state.loaded && state.zoom <= 1) fit(); });
 
-const KEYS = { v: 'select', r: 'rect', e: 'ellipse', l: 'line', a: 'arrow', f: 'pen', p: 'bezier', t: 'text', b: 'textbox', c: 'balloon', h: 'highlight', n: 'step', u: 'blur', x: 'pixelate', o: 'ocr', m: 'emoji', k: 'painter', d: 'dim' };
+const KEYS = { v: 'select', r: 'rect', e: 'ellipse', l: 'line', a: 'arrow', f: 'pen', p: 'bezier', t: 'text', b: 'textbox', c: 'balloon', h: 'highlight', n: 'step', u: 'blur', x: 'pixelate', o: 'ocr', m: 'emoji', k: 'painter', d: 'dim', g: 'adim' };
 function toggleCalc() {
   if (!window.ShareVCalc) return;
   if (!$('calcSide').hidden) openPanel(null); else window.ShareVCalc.open();
@@ -2082,8 +2189,8 @@ addEventListener('keydown', (e) => {
     render(); e.preventDefault(); return;
   }
   if (k === 'delete' || k === 'backspace') { deleteSel(); e.preventDefault(); }
-  else if (k === 'escape') { cancelDim(); state.sel = null; setTool('select'); render(); }
-  else if (k === 'enter') { const s = state.sels.length === 1 && byId(state.sel); if (s && (TEXTY.has(s.type) || s.type === 'dim')) { startEdit(s, snapshot(), false); e.preventDefault(); } }
+  else if (k === 'escape') { cancelDim(); cancelAdim(); state.sel = null; setTool('select'); render(); }
+  else if (k === 'enter') { const s = state.sels.length === 1 && byId(state.sel); if (s && (TEXTY.has(s.type) || s.type === 'dim' || s.type === 'adim')) { startEdit(s, snapshot(), false); e.preventDefault(); } }
   else if (k.startsWith('arrow') && state.sels.length) {
     const d = e.shiftKey ? 10 : 1;
     nudge(k === 'arrowleft' ? -d : k === 'arrowright' ? d : 0, k === 'arrowup' ? -d : k === 'arrowdown' ? d : 0);

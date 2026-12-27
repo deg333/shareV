@@ -715,6 +715,40 @@ const SHOT = process.env.SHOT; // optional screenshot path
     await page.evaluate(() => { window.__state.shapes.length = window.__state.shapes.length - 3; });
   }
 
+  // ---- angle dimension
+  {
+    const n0 = await page.evaluate(() => window.__state.shapes.length);
+    const box = await page.locator('#svg').boundingBox(), zm = await page.evaluate(() => window.__state.zoom);
+    const at = (x, y) => [box.x + x * zm, box.y + y * zm];
+    await page.keyboard.press('g');
+    assert.strictEqual(await page.evaluate(() => window.__state.tool), 'adim');
+    for (const [x, y] of [[300, 400], [500, 400], [440, 260]]) { const [px, py] = at(x, y); await page.mouse.move(px, py); await page.mouse.click(px, py); }
+    const ad = await page.evaluate(() => window.__state.shapes.filter((s) => s.type === 'adim'));
+    assert.strictEqual(ad.length, 1, 'one angle dimension');
+    assert.deepStrictEqual([ad[0].x, ad[0].y, ad[0].x1, ad[0].y1].map(Math.round), [300, 400, 500, 400]);
+    let sv = await page.evaluate(() => window.__sharev.buildSvg());
+    const want = Math.round(Math.atan2(140, 140) * 1800 / Math.PI) / 10; // 45
+    assert.ok(sv.includes('>' + want + '\u00b0<'), 'label shows the angle: ' + (sv.match(/>[\d.]+\u00b0</g) || []));
+    assert.ok(/<path d="M[^"]*A[^"]*"/.test(sv) && (sv.match(/Z" fill="#ff0000"/g) || []).length >= 2, 'arc and two arrow heads');
+    assert.strictEqual(await page.evaluate(() => window.__state.tool), 'adim', 'tool stays active');
+    await page.evaluate(() => window.__sharev.setTool('select'));
+    // label override + radius handle + outline
+    await page.evaluate(() => { const s = window.__state.shapes.find((x) => x.type === 'adim'); s.label = '\u03b8'; });
+    assert.ok((await page.evaluate(() => window.__sharev.buildSvg())).includes('>\u03b8<'), 'custom label');
+    await page.evaluate(() => { const s = window.__state.shapes.find((x) => x.type === 'adim'); delete s.label; window.__state.sel = s.id; });
+    const hr = await page.locator('#ui [data-h="r"]').boundingBox(), r0 = ad[0].r;
+    await page.mouse.move(hr.x + hr.width / 2, hr.y + hr.height / 2); await page.mouse.down();
+    await page.mouse.move(hr.x + hr.width / 2 + 30 * zm, hr.y + hr.height / 2 - 30 * zm, { steps: 4 }); await page.mouse.up();
+    assert.ok((await page.evaluate(() => window.__state.shapes.find((x) => x.type === 'adim').r)) > r0 + 20, 'middle handle changes the arc radius');
+    // survives save / load
+    const saved = await page.evaluate(() => window.__sharev.buildSvg());
+    await page.evaluate(async (s) => { await window.__sharev.loadSvgText(s, 'x'); }, saved);
+    assert.strictEqual(await page.evaluate(() => window.__state.shapes.filter((s) => s.type === 'adim').length), 1, 'angle dimension reloads');
+    assert.ok((await page.evaluate(() => window.__sharev.buildSvg())).includes('>45\u00b0<'));
+    await page.evaluate(() => { window.__state.shapes = window.__state.shapes.filter((s) => s.type !== 'adim'); });
+    assert.ok(n0 > 0);
+  }
+
   // ---- dimension tool
   {
     await page.evaluate(() => { window.__state.shapes = []; window.__state.sel = null; });

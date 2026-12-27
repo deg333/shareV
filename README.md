@@ -205,3 +205,6 @@ The Unit circle tab has a collapsible **Reference chart** (degrees inside the ri
 
 ## Tools stay active
 After drawing a shape the tool stays selected, so you can draw several arrows, boxes, dimensions, curves… in a row. Press **Esc** or **V** (or click the Select button) to go back to selecting and editing. Text tools still jump straight into editing the new text.
+
+## Angle dimension tool
+Key **G** (toolbar button next to Dimension). Click the vertex, then a point on each of the two lines; the arc with arrow heads and a degree label (for example `45°`) appears. Handles: the vertex, both line ends, and the middle handle that changes the arc size. Double-click / Enter edits the label (empty = measured value again). It uses the same colour, width, text size, arrow size and outline options as linear dimensions, and the tool stays active so you can place several in a row (Esc / V to stop). Shift snaps points to 45°.
