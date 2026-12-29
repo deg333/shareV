@@ -66,7 +66,8 @@ const DEFAULT_MONTH_PATTERN: &str = "{yyyy}-{MM}";
 struct Settings {
     hotkeys: Hotkeys,
     save_dir: Option<String>,
-    copy_to_clipboard: bool,
+    /// copy the picture to the clipboard after every capture and every save / export
+    auto_copy: bool,
     last_region: Option<LastRegion>,
     /// seconds to wait before a capture is taken (0-5)
     capture_delay: u32,
@@ -85,7 +86,7 @@ impl Default for Settings {
         Self {
             hotkeys: Hotkeys::default(),
             save_dir: None,
-            copy_to_clipboard: false,
+            auto_copy: true,
             last_region: None,
             capture_delay: 0,
             capture_self: false,
@@ -473,7 +474,7 @@ async fn do_capture(app: AppHandle, mode: String) {
 
     match result {
         Ok(Some(img)) => {
-            if shared(&app).settings.lock().unwrap().copy_to_clipboard {
+            if shared(&app).settings.lock().unwrap().auto_copy {
                 let _ = app.clipboard().write_image(&Image::new_owned(img.clone().into_raw(), img.width(), img.height()));
             }
             match png_url(&img) {
@@ -922,6 +923,7 @@ async fn save_text_file(app: AppHandle, default_name: String, ext: String, filte
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 struct SaveSettings {
+    auto_copy: bool,
     ask_where_to_save: bool,
     save_dir: String,
     month_folders: bool,
@@ -931,6 +933,7 @@ struct SaveSettings {
 fn save_view(sh: &Shared) -> SaveSettings {
     let s = sh.settings.lock().unwrap().clone();
     SaveSettings {
+        auto_copy: s.auto_copy,
         ask_where_to_save: s.ask_where_to_save,
         save_dir: s.save_dir.clone().unwrap_or_else(|| sh.data_dir.join("Screenshots").to_string_lossy().into_owned()),
         month_folders: s.month_folders,
@@ -953,6 +956,7 @@ async fn set_save_settings(app: AppHandle, settings: SaveSettings) -> Result<Sav
         let mut s = sh.settings.lock().unwrap();
         let default_dir = sh.data_dir.join("Screenshots").to_string_lossy().into_owned();
         s.save_dir = if dir.is_empty() || dir == default_dir { None } else { Some(dir) };
+        s.auto_copy = settings.auto_copy;
         s.ask_where_to_save = settings.ask_where_to_save;
         s.month_folders = settings.month_folders;
         s.month_pattern = if settings.month_pattern.trim().is_empty() { DEFAULT_MONTH_PATTERN.into() } else { settings.month_pattern };

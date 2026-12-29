@@ -1683,17 +1683,25 @@ async function renderPng() {
 }
 
 async function guard(fn) { try { await fn(); } catch (err) { flash('Error: ' + (err && err.message || err)); } }
+/** after a save / export: also put the picture on the clipboard (Settings > Saving & file names > "Copy ... to the clipboard") */
+async function autoCopy(msg) {
+  let on = true;
+  try { if (window.api.getSaveSettings) on = (await window.api.getSaveSettings()).autoCopy !== false; } catch { /* keep the default */ }
+  if (!on) return;
+  await window.api.copyPng(await renderPng());
+  flash(msg + ' - copied to clipboard');
+}
 const saveSvg = (as) => guard(async () => {
   if (!state.loaded) return;
   commitEdit();
   const f = await window.api.saveSvg(buildSvg(), !!as);
-  if (f) { flash('Saved ' + f); window.api.setTitle('ShareV - ' + f.split(/[\\/]/).pop()); }
+  if (f) { flash('Saved ' + f); window.api.setTitle('ShareV - ' + f.split(/[\\/]/).pop()); await autoCopy('Saved ' + f); }
 });
 const exportPng = () => guard(async () => {
   if (!state.loaded) return;
   commitEdit();
   const f = await window.api.exportPng(await renderPng());
-  if (f) flash('Exported ' + f);
+  if (f) { flash('Exported ' + f); await autoCopy('Exported ' + f); }
 });
 const copyImage = () => guard(async () => {
   if (!state.loaded) return;
@@ -2110,10 +2118,10 @@ menu.addEventListener('click', (e) => guard(async () => {
   } else if (act === 'reset') { applySettings({}); persistOpts(); flash('Tool options reset to defaults'); }
 }));
 // ------------------------------------------------------------------ "Saving & file names" dialog
-const SV_DEFAULTS = { askWhereToSave: false, monthFolders: true, monthPattern: '{yyyy}-{MM}', filePattern: '{name}_{yyyy}-{MM}-{dd}_{HH}-{mm}-{ss}' };
-const svForm = () => ({ askWhereToSave: $('svAsk').checked, saveDir: $('svDir').value, monthFolders: $('svMonth').checked, monthPattern: $('svMonthPat').value, filePattern: $('svFilePat').value });
+const SV_DEFAULTS = { autoCopy: true, askWhereToSave: false, monthFolders: true, monthPattern: '{yyyy}-{MM}', filePattern: '{name}_{yyyy}-{MM}-{dd}_{HH}-{mm}-{ss}' };
+const svForm = () => ({ autoCopy: $('svCopy').checked, askWhereToSave: $('svAsk').checked, saveDir: $('svDir').value, monthFolders: $('svMonth').checked, monthPattern: $('svMonthPat').value, filePattern: $('svFilePat').value });
 function svFill(s) {
-  $('svAsk').checked = !!s.askWhereToSave; $('svDir').value = s.saveDir || ''; $('svMonth').checked = !!s.monthFolders;
+  $('svCopy').checked = s.autoCopy !== false; $('svAsk').checked = !!s.askWhereToSave; $('svDir').value = s.saveDir || ''; $('svMonth').checked = !!s.monthFolders;
   $('svMonthPat').value = s.monthPattern || ''; $('svFilePat').value = s.filePattern || ''; svSync();
 }
 async function svSync() {

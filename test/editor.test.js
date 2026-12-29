@@ -699,6 +699,21 @@ const SHOT = process.env.SHOT; // optional screenshot path
     assert.strictEqual(await page.evaluate(() => window.__state.bg), before, 'the open picture is untouched');
   }
 
+  // ---- clipboard copy after save / export
+  {
+    await page.evaluate(() => { window.__copied = null; window.__sv = { autoCopy: true, askWhereToSave: false, saveDir: 'C:/x', monthFolders: true, monthPattern: '', filePattern: '' }; });
+    await page.click('#bSave');
+    await page.waitForFunction(() => window.__copied, null, { timeout: 5000 });
+    assert.ok(String(await page.evaluate(() => window.__copied)).startsWith('data:image/png'), 'Save copies the picture');
+    await page.evaluate(() => { window.__copied = null; });
+    await page.click('#bPng');
+    await page.waitForFunction(() => window.__copied, null, { timeout: 5000 });
+    await page.evaluate(() => { window.__copied = null; window.__sv.autoCopy = false; });
+    await page.click('#bSave'); await page.waitForTimeout(400);
+    assert.strictEqual(await page.evaluate(() => window.__copied), null, 'switched off: nothing copied');
+    await page.evaluate(() => { window.__sv = undefined; });
+  }
+
   // ---- tools stay active after drawing
   {
     const n0 = await page.evaluate(() => window.__state.shapes.length);

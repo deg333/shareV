@@ -11,8 +11,7 @@ Built with Tauri; no installer, no registry, all data lives next to the executab
 | Full screen (monitor under the cursor) | `Ctrl+PrintScreen` |
 | Last region | `Ctrl+Shift+PrintScreen` |
 
-Also available from the tray icon and the editor toolbar. On Windows the PrintScreen combinations use a low-level keyboard hook, so they work even though the shell/Snipping Tool normally owns that key (and are swallowed so it does not also open). Hotkeys, save folder and
-`copyToClipboard` are in `ShareV-Data/settings.json`.
+Also available from the tray icon and the editor toolbar. On Windows the PrintScreen combinations use a low-level keyboard hook, so they work even though the shell/Snipping Tool normally owns that key (and are swallowed so it does not also open). Hotkeys and the save folder are in `ShareV-Data/settings.json`.
 
 ## Annotation tools (all SVG)
 Rectangle `R`, ellipse `E`, line `L`, arrow `A`, freehand (smoothed) `F`, pen with bezier curves `P` (click = corner, drag = curve, click the first point to close, Enter/double-click to finish), text `T`, text box `B`,
@@ -211,3 +210,6 @@ Key **G** (toolbar button next to Dimension). Click the vertex, then a point on 
 
 ## Count tool
 Key **Y** (toolbar button with three dots and a tick). **Click** each item to drop a numbered marker (click a marker again to remove it) — a "Count: N" badge shows the total. Or **drag a box around ONE item**: ShareV looks through the screenshot for every item that looks like it (colour-aware template matching) and numbers them all; clicks then add the ones it missed or remove false hits. **Match %** in the options bar sets how strict the search is (changing it re-runs it; your hand-placed markers stay). **Enter** starts a new count (each count gets its own colour, e.g. coins vs. screws), **Esc / V** stops. Colour, border, text colour and marker size are editable like a step number. Counts are saved in the SVG and stay editable. The matcher is `src/editor/match.js`.
+
+## Automatic clipboard copy
+After every capture (hotkey, toolbar or tray) the screenshot is put on the clipboard, and every **Save SVG / Save as / Export PNG** also copies the finished picture (with your annotations) to the clipboard. Turn it off in **Settings ▸ Saving & file names…** ("Copy the picture to the clipboard…"); the setting is `autoCopy` in `ShareV-Data/settings.json`.
