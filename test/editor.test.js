@@ -941,6 +941,48 @@ const SHOT = process.env.SHOT; // optional screenshot path
   const sv = await page.evaluate(() => window.__sv);
   assert.strictEqual(sv.saveDir, 'D:/Shots'); assert.strictEqual(sv.filePattern, 'Shot_{n}'); assert.strictEqual(sv.monthFolders, false);
 
+  // ---- count tool
+  {
+    // a screenshot with 5 identical "coins" and 2 different squares
+    await page.evaluate(async () => {
+      const c = document.createElement('canvas'); c.width = 800; c.height = 500; const g = c.getContext('2d');
+      g.fillStyle = '#e8ecf2'; g.fillRect(0, 0, 800, 500);
+      for (const [x, y] of [[100, 100], [250, 120], [400, 100], [150, 300], [500, 320]]) { g.fillStyle = '#2a7'; g.beginPath(); g.arc(x, y, 30, 0, 7); g.fill(); g.fillStyle = '#fff'; g.fillRect(x - 8, y - 8, 16, 6); }
+      g.fillStyle = '#c33'; g.fillRect(620, 80, 60, 60); g.fillRect(650, 380, 60, 60);
+      await window.__sharev.loadImage(c.toDataURL(), 'count');
+    });
+    await page.waitForTimeout(300);
+    const box = await page.locator('#svg').boundingBox(), zm = await page.evaluate(() => window.__state.zoom);
+    const at = (x, y) => [box.x + x * zm, box.y + y * zm];
+    await page.keyboard.press('y');
+    assert.strictEqual(await page.evaluate(() => window.__state.tool), 'count');
+    // drag a box round one coin: the other four are found
+    const [x0, y0] = at(60, 60), [x1, y1] = at(140, 140);
+    await page.mouse.move(x0, y0); await page.mouse.down(); await page.mouse.move(x1, y1, { steps: 5 }); await page.mouse.up();
+    await page.waitForFunction(() => window.__state.shapes.some((s) => s.type === 'count' && s.pts.length), null, { timeout: 5000 });
+    let grp = await page.evaluate(() => window.__state.shapes.find((s) => s.type === 'count'));
+    assert.strictEqual(grp.pts.length, 5, 'five similar coins found, the red squares are not counted: ' + JSON.stringify(grp.pts));
+    let sv = await page.evaluate(() => window.__sharev.buildSvg());
+    assert.ok(sv.includes('>Count: 5<'), 'total badge');
+    // click an empty spot adds a marker, click it again removes it; clicking a found marker removes that one
+    const [cx, cy] = at(700, 250);
+    await page.mouse.click(cx, cy);
+    assert.strictEqual(await page.evaluate(() => window.__state.shapes.find((s) => s.type === 'count').pts.length), 6, 'manual marker added');
+    await page.mouse.click(cx, cy);
+    assert.strictEqual(await page.evaluate(() => window.__state.shapes.find((s) => s.type === 'count').pts.length), 5, 'clicking it again removes it');
+    const [rx, ry] = at(400, 100);
+    await page.mouse.click(rx, ry);
+    assert.strictEqual(await page.evaluate(() => window.__state.shapes.find((s) => s.type === 'count').pts.length), 4, 'a found marker can be removed');
+    assert.strictEqual(await page.evaluate(() => window.__state.tool), 'count', 'tool stays active');
+    // survives save / load, including the sample box
+    await page.keyboard.press('Escape');
+    const saved = await page.evaluate(() => window.__sharev.buildSvg());
+    await page.evaluate(async (s) => { await window.__sharev.loadSvgText(s, 'x'); }, saved);
+    grp = await page.evaluate(() => window.__state.shapes.find((s) => s.type === 'count'));
+    assert.ok(grp && grp.pts.length === 4 && grp.tpl.length === 4, 'count reloads');
+    await page.evaluate(() => { window.__state.shapes = []; });
+  }
+
   if (SHOT) { await page.keyboard.press('Escape'); await page.screenshot({ path: SHOT }); }
   assert.deepStrictEqual(errors, [], 'no page errors');
   await browser.close();

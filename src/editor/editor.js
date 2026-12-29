@@ -73,6 +73,14 @@ function bounds(s) {
     const x = Math.min(...xs), y = Math.min(...ys);
     return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
   }
+  if (s.type === 'count') {
+    const pts = s.pts || [], r = s.size / 2, b = countBadge(s);
+    if (!pts.length) return { x: 0, y: 0, w: 1, h: 1 };
+    const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]);
+    let x0 = Math.min(...xs) - r, y0 = Math.min(...ys) - r, x1 = Math.max(...xs) + r, y1 = Math.max(...ys) + r;
+    if (b) { x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); }
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  }
   if (s.type === 'adim') {
     const g = adimGeom(s), pts = [{ x: s.x, y: s.y }, { x: s.x1, y: s.y1 }, { x: s.x2, y: s.y2 }, ...g.corners];
     for (let i = 0; i <= 8; i++) pts.push(g.at(g.a1 + (g.d * i) / 8));
@@ -217,6 +225,16 @@ function adimSvg(s, hit) {
   const arc = ok ? `<path class="hit" d="M${num(g.p1.x)} ${num(g.p1.y)}A${num(g.r)} ${num(g.r)} 0 0 ${g.sgn > 0 ? 1 : 0} ${num(g.p2.x)} ${num(g.p2.y)}" fill="none" stroke="transparent" stroke-width="12"/>` : '';
   const poly = ok ? `<polygon class="hit" points="${g.corners.map((c) => num(c.x) + ',' + num(c.y)).join(' ')}" fill="transparent"/>` : '';
   return hl(s.x1, s.y1) + hl(s.x2, s.y2) + arc + poly + inner;
+}
+
+/** the "Count: N" pill sits just above the markers (computed, so moving the markers moves it) */
+function countBadge(s) {
+  const pts = s.pts || [];
+  if (!pts.length) return null;
+  const r = s.size / 2, fs = Math.max(12, s.size * 0.75), text = `Count: ${pts.length}`;
+  const w = measure(text, fs, true) + fs * 1.2, h = fs * 1.7;
+  const x = Math.min(...pts.map((q) => q[0])) - r, y = Math.min(...pts.map((q) => q[1])) - r - h - 6;
+  return { x, y: Math.max(2, y), w, h, fs, text };
 }
 
 function balloonPath(s) {
@@ -416,6 +434,19 @@ function shapeInner(s, hit) {
       const ring = s.sw > 0 ? ` stroke="${s.stroke}"${opAttr('stroke-opacity', s.sa)} stroke-width="${s.sw}"` : '';
       return `<circle cx="${num(s.x)}" cy="${num(s.y)}" r="${num(r)}" fill="${s.fill}"${opAttr('fill-opacity', s.fa)}${ring}/>` +
         `<text x="${num(s.x)}" y="${num(s.y)}" dy="0.35em" text-anchor="middle" font-family="${esc(FONT)}" font-size="${num(fs)}" font-weight="bold" fill="${s.tc}"${opAttr('fill-opacity', s.ta)}>${esc(label)}</text>`;
+    }
+    case 'count': {
+      const r = s.size / 2, pts = s.pts || [], fs = Math.max(6, r * (pts.length > 99 ? 0.8 : 1.05));
+      const ring = s.sw > 0 ? ` stroke="${s.stroke}"${opAttr('stroke-opacity', s.sa)} stroke-width="${s.sw}"` : '';
+      let o = '';
+      pts.forEach((q, i) => {
+        o += `<circle cx="${num(q[0])}" cy="${num(q[1])}" r="${num(r)}" fill="${s.fill}"${opAttr('fill-opacity', s.fa)}${ring}/>`;
+        if (r >= 7) o += `<text x="${num(q[0])}" y="${num(q[1])}" dy="0.35em" text-anchor="middle" font-family="${esc(FONT)}" font-size="${num(fs)}" font-weight="bold" fill="${s.tc}"${opAttr('fill-opacity', s.ta)} pointer-events="none">${i + 1}</text>`;
+      });
+      const b = countBadge(s);
+      if (b) o += `<rect x="${num(b.x)}" y="${num(b.y)}" width="${num(b.w)}" height="${num(b.h)}" rx="${num(b.h / 2)}" fill="${s.fill}" stroke="${s.stroke}" stroke-width="${s.sw}"/>` +
+        `<text x="${num(b.x + b.w / 2)}" y="${num(b.y + b.h / 2)}" dy="0.35em" text-anchor="middle" font-family="${esc(FONT)}" font-size="${num(b.fs)}" font-weight="bold" fill="${s.tc}">${esc(b.text)}</text>`;
+      return o;
     }
     case 'blur': case 'pixelate':
       return fxInner(s);
@@ -671,6 +702,7 @@ function renderUI() {
     ui.innerHTML = out;
     return;
   }
+  if (state.tool === 'count') { const mq = state.marquee; ui.innerHTML = mq ? `<rect x="${mq.x}" y="${mq.y}" width="${mq.w}" height="${mq.h}" fill="rgba(255,176,32,.15)" stroke="#ffb020" stroke-width="${2 / z}" stroke-dasharray="${6 / z} ${4 / z}" pointer-events="none"/>` : ''; return; }
   if (state.tool !== 'select') { ui.innerHTML = ''; return; }
   const sel = selShapes();
   const mq = state.marquee;
@@ -709,8 +741,8 @@ function fit() {
 
 // A .svg file the user opens is untrusted input: its embedded shape list ends up in innerHTML attribute templates,
 // so every value is forced back into the shape it should have (known type, finite numbers, plain colours, text as text).
-const SHAPE_TYPES = new Set(['rect', 'ellipse', 'line', 'arrow', 'pen', 'bezier', 'text', 'textbox', 'balloon', 'highlight', 'blur', 'pixelate', 'step', 'emoji', 'ocr', 'dim', 'adim']);
-const NUM_KEYS = ['ol', 'off', 'id', 'x', 'y', 'w', 'h', 'x1', 'y1', 'x2', 'y2', 'tx', 'ty', 'r', 'size', 'sw', 'sa', 'fa', 'ta', 'shz', 'hz', 'amt', 'n', 'cx', 'cy'];
+const SHAPE_TYPES = new Set(['rect', 'ellipse', 'line', 'arrow', 'pen', 'bezier', 'text', 'textbox', 'balloon', 'highlight', 'blur', 'pixelate', 'step', 'emoji', 'ocr', 'dim', 'adim', 'count']);
+const NUM_KEYS = ['ol', 'off', 'id', 'x', 'y', 'w', 'h', 'x1', 'y1', 'x2', 'y2', 'tx', 'ty', 'r', 'sim', 'size', 'sw', 'sa', 'fa', 'ta', 'shz', 'hz', 'amt', 'n', 'cx', 'cy'];
 const COLOR_RE = /^(#[0-9a-fA-F]{3,8}|none|[a-zA-Z]{3,20}|rgba?\(\s*[\d.]+%?\s*(,\s*[\d.]+%?\s*){2,3}\))$/;
 function cleanShapes(list) {
   if (!Array.isArray(list)) return [];
@@ -727,7 +759,8 @@ function cleanShapes(list) {
       else if (k === 'text' || k === 'key' || k === 'label') s[k] = String(v).slice(0, 20000);
       else if (k === 'al') s[k] = ALIGN[v] ? v : 'left';
       else if (typeof v === 'boolean') s[k] = v;
-      else if (k === 'pts' && Array.isArray(v)) s[k] = v.slice(0, 100000).map((p) => [fin(p && p[0]), fin(p && p[1])]);
+      else if (k === 'pts' && Array.isArray(v)) s[k] = v.slice(0, 100000).map((p) => (p && p[2] ? [fin(p[0]), fin(p[1]), 1] : [fin(p && p[0]), fin(p && p[1])]));
+      else if (k === 'tpl' && Array.isArray(v)) s[k] = v.slice(0, 4).map(fin);
       else if (k === 'nodes' && Array.isArray(v)) s[k] = v.slice(0, 10000).map((n) => ({ ...Object.fromEntries(Object.entries(n || {}).map(([a, b]) => [a, typeof b === 'boolean' ? b : fin(b)])) }));
     }
     if (!Number.isFinite(s.id) || s.id <= 0) s.id = out.length + 1;
@@ -819,6 +852,7 @@ function updateButtons() {
 }
 
 // ------------------------------------------------------------------ per-tool options
+const COUNT_COLORS = ['#e8591a', '#2ea898', '#8f64d8', '#d3a92f', '#2677d4', '#d6336c'];
 const RED = '#ff0000', WHITE = '#ffffff', YELLOW = '#ffff00';
 const ALPHA = { sa: 1, fa: 1, ta: 1 };
 const SHADOW_DEFAULT = { sh: false, shz: 4 };
@@ -840,6 +874,7 @@ const DEFAULT_OPTS = {
   blur: { amt: 12 },
   pixelate: { amt: 12 },
   dim: { stroke: RED, sw: 2, tc: RED, size: 20, hz: 14, off: 36, ol: 0, olc: WHITE },
+  count: { fill: '#e8591a', stroke: WHITE, sw: 2, tc: WHITE, size: 24, sim: 80 },
   adim: { stroke: RED, sw: 2, tc: RED, size: 20, hz: 14, ol: 0, olc: WHITE },
   step: { fill: RED, tc: WHITE, size: 36, stroke: WHITE, sw: 0 }, // numbered red circle
 };
@@ -890,13 +925,13 @@ const P = {
   width: $('pWidth'), size: $('pSize'), bold: $('pBold'), align: $('pAlign'),
   strokeA: $('pStrokeA'), fillA: $('pFillA'), textA: $('pTextA'),
   headStart: $('pHeadStart'), headEnd: $('pHeadEnd'), headSize: $('pHeadSize'), num: $('pNum'),
-  dimOl: $('pDimOl'), dimOlC: $('pDimOlC'), dimLen: $('pDimLen'), dimPpu: $('pDimPpu'), dimUnit: $('pDimUnit'), dimDec: $('pDimDec'),
+  countSim: $('pCountSim'), dimOl: $('pDimOl'), dimOlC: $('pDimOlC'), dimLen: $('pDimLen'), dimPpu: $('pDimPpu'), dimUnit: $('pDimUnit'), dimDec: $('pDimDec'),
   amount: $('pAmount'), shadow: $('pShadow'), shadowSize: $('pShadowSize'),
 };
 const KEYMAP = {
   stroke: 'stroke', fill: 'fill', fillOn: 'fillOn', text: 'tc', width: 'sw', size: 'size', bold: 'bold', align: 'al',
   strokeA: 'sa', fillA: 'fa', textA: 'ta', headStart: 'hs', headEnd: 'he', headSize: 'hz',
-  amount: 'amt', shadow: 'sh', shadowSize: 'shz', dimOl: 'ol', dimOlC: 'olc',
+  amount: 'amt', shadow: 'sh', shadowSize: 'shz', dimOl: 'ol', dimOlC: 'olc', countSim: 'sim',
 };
 const LINEY = ['stroke', 'width', 'headStart', 'headEnd', 'headSize'];
 const BOXY = ['stroke', 'fill', 'fillOn', 'text', 'width', 'size', 'bold', 'align'];
@@ -907,12 +942,13 @@ const RELEVANT = {
   step: ['fill', 'text', 'stroke', 'width', 'size', 'num'],
   dim: ['stroke', 'width', 'text', 'size', 'headSize', 'dimOl', 'dimOlC', 'dimLen', 'dimPpu', 'dimUnit', 'dimDec'],
   adim: ['stroke', 'width', 'text', 'size', 'headSize', 'dimOl', 'dimOlC'],
+  count: ['fill', 'text', 'stroke', 'width', 'size', 'countSim'],
   blur: ['amount'], pixelate: ['amount'], ocr: [], emoji: ['size', 'emoji'],
 };
 for (const k of Object.keys(RELEVANT)) if (SHADOWY.has(k)) RELEVANT[k] = [...RELEVANT[k], 'shadow', 'shadowSize'];
 const AMOUNT_LABEL = { blur: 'Radius', pixelate: 'Block' };
-const STROKE_LABEL = { text: 'Outline', textbox: 'Border', balloon: 'Border', step: 'Border' };
-const SIZE_LABEL = { step: 'Size', emoji: 'Size' };
+const STROKE_LABEL = { text: 'Outline', textbox: 'Border', balloon: 'Border', step: 'Border', count: 'Border' };
+const SIZE_LABEL = { step: 'Size', emoji: 'Size', count: 'Size' };
 const maxStep = () => state.shapes.reduce((m, s) => (s.type === 'step' ? Math.max(m, s.n) : m), 0);
 const nextStep = () => (state.stepOverride ?? maxStep() + 1);
 function refreshNum() { if (state.tool === 'step') P.num.value = nextStep(); }
@@ -979,6 +1015,7 @@ function syncProps() {
     P.fillA.value = Math.round((s.fa ?? (s.type === 'highlight' ? 0.5 : 1)) * 100);
     P.textA.value = Math.round((s.ta ?? 1) * 100);
     if (s.type === 'step') P.num.value = s.n;
+    if (s.type === 'count') P.countSim.value = s.sim || 80;
     if ('amt' in s) P.amount.value = s.amt;
     if (s.type === 'emoji') P.size.value = Math.round(s.w);
     if (SHADOWY.has(s.type)) { P.shadow.checked = !!s.sh; P.shadowSize.value = s.shz || 4; }
@@ -995,7 +1032,7 @@ function onProp(key) {
     if (key === 'dimLen' || key === 'dimPpu' || key === 'dimUnit' || key === 'dimDec') { dimDoc(key, el); return; }
     if (key === 'num' && state.tool === 'step') { state.stepOverride = Math.max(0, Math.round(+el.value || 0)); return; }
     const isAlpha = /A$/.test(key) && key !== 'fillOn';
-    const store = isAlpha ? clamp((+v || 0) / 100, 0, 1) : ['width', 'size', 'headSize', 'amount', 'shadowSize', 'dimOl'].includes(key) ? +v || 0 : v;
+    const store = isAlpha ? clamp((+v || 0) / 100, 0, 1) : ['width', 'size', 'headSize', 'amount', 'shadowSize', 'dimOl', 'countSim'].includes(key) ? +v || 0 : v;
     if (isAlpha) el.title = el.title.replace(/ \d+%$/, '') + ` ${Math.round(store * 100)}%`;
     // remember the value for the tool (or the selected shape's tool) it belongs to
     const ctx = ctxType();
@@ -1054,6 +1091,7 @@ function applyProp(s, key, v, store) {
       case 'textA': s.ta = store; break;
       case 'headStart': if (HEADY.has(s.type)) s.hs = v; break;
       case 'headEnd': if (HEADY.has(s.type)) s.he = v; break;
+      case 'countSim': if (s.type === 'count') { s.sim = clamp(Math.round(+v) || 80, 40, 99); if (s.tpl) runMatch(s, s.tpl); } break;
       case 'dimOl': if (s.type === 'dim' || s.type === 'adim') s.ol = clamp(+v || 0, 0, 20); break;
       case 'dimOlC': if (s.type === 'dim' || s.type === 'adim') s.olc = v; break;
       case 'headSize': if (HEADY.has(s.type)) s.hz = clamp(+v || 20, 4, 200); else if (s.type === 'dim' || s.type === 'adim') s.hz = clamp(+v || 14, 4, 200); break;
@@ -1082,8 +1120,50 @@ function cancelAdim() {
   state.shapes = state.shapes.filter((x) => x !== d.s); state.sel = null;
   render();
 }
+// ---- count tool: click = add / remove a numbered marker; drag a box around one item = find every similar item
+function countGroup(create) {
+  let g = state.countActive && state.shapes.includes(state.countActive) ? state.countActive : null;
+  if (!g && create) { g = newShape('count', { x: 0, y: 0 }); state.shapes.push(g); state.countActive = g; }
+  return g;
+}
+/** replace the automatically found markers of group g with the items that look like the sample box (manual markers stay) */
+function runMatch(g, box) {
+  if (!state.bgCanvas || !window.ShareVMatch) return;
+  const c = state.bgCanvas, img = c.getContext('2d').getImageData(0, 0, c.width, c.height);
+  const hits = window.ShareVMatch.findSimilar(img, box, { threshold: (g.sim || 80) / 100 });
+  g.tpl = [Math.round(box.x), Math.round(box.y), Math.round(box.w), Math.round(box.h)];
+  const manual = (g.pts || []).filter((q) => q[2]);
+  g.pts = [...hits.map((h) => [h.x, h.y]).filter((q) => !manual.some((m) => Math.hypot(m[0] - q[0], m[1] - q[1]) < g.size * 0.7)), ...manual];
+  // number the markers top-to-bottom, left-to-right in rows so the count reads naturally
+  const tol = Math.max(g.size * 1.5, (g.tpl ? g.tpl[3] : 0) * 0.6), byY = [...g.pts].sort((a, b) => a[1] - b[1]), rows = [];
+  for (const q of byY) { const r = rows[rows.length - 1]; if (r && q[1] - r[0][1] <= tol) r.push(q); else rows.push([q]); }
+  g.pts = rows.flatMap((r) => r.sort((a, b) => a[0] - b[0]));
+}
+function countClick(p, pre) {
+  const g = countGroup(false);
+  const r = ((g ? g.size : toolOpts.count.size) / 2) + 3 / state.zoom;
+  if (g) {
+    const i = g.pts.findIndex((q) => Math.hypot(q[0] - p.x, q[1] - p.y) <= r);
+    if (i >= 0) { g.pts.splice(i, 1); if (!g.pts.length) { state.shapes = state.shapes.filter((x) => x !== g); state.countActive = null; state.sel = null; } pushUndo(pre); render(); flash(g.pts.length ? `Count: ${g.pts.length}` : 'Count cleared'); return; }
+  }
+  const grp = countGroup(true);
+  grp.pts.push([p.x, p.y, 1]); state.sel = grp.id;
+  pushUndo(pre); render(); syncProps(); flash(`Count: ${grp.pts.length}  (drag a box round one item to find similar ones, Enter = start a new count)`);
+}
+function countBox(box, pre) {
+  const grp = countGroup(true);
+  grp.pts = (grp.pts || []).filter((q) => q[2]);
+  flash('Looking for similar items…');
+  setTimeout(() => {
+    runMatch(grp, box);
+    if (!grp.pts.length) { state.shapes = state.shapes.filter((x) => x !== grp); state.countActive = null; flash('Nothing similar found - try a tighter box or a lower Match %'); render(); return; }
+    state.sel = grp.id; pushUndo(pre); render(); syncProps();
+    flash(`Found ${grp.pts.length} similar items. Click to add or remove markers; Match % in the options bar changes how strict it is`);
+  }, 20);
+}
 function setTool(t) {
   commitEdit();
+  if (t !== 'count') { state.countActive = null; state.marquee = null; }
   if (t !== 'dim') cancelDim();
   if (t !== 'adim') cancelAdim();
   finishBezier();
@@ -1142,6 +1222,10 @@ function newShape0(tool, p) {
       return { ...base, x: p.x, y: p.y, w: 0, h: 0, tx: p.x, ty: p.y, stroke: o.stroke, sw: o.sw, fill: filled, ...txt };
     case 'dim':
       return { ...base, x1: p.x, y1: p.y, x2: p.x, y2: p.y, off: o.off ?? 36, stroke: o.stroke, sw: o.sw, tc: o.tc, size: o.size, hz: o.hz };
+    case 'count': {
+      const n = state.shapes.filter((x) => x.type === 'count').length;
+      return { ...base, pts: [], fill: COUNT_COLORS[n % COUNT_COLORS.length], stroke: o.stroke, sw: o.sw, tc: o.tc, size: o.size, sim: o.sim };
+    }
     case 'adim':
       return { ...base, x: p.x, y: p.y, x1: p.x, y1: p.y, x2: p.x, y2: p.y, r: 50, stroke: o.stroke, sw: o.sw, tc: o.tc, size: o.size, hz: o.hz };
     case 'highlight':
@@ -1207,6 +1291,12 @@ svg.addEventListener('pointerdown', (e) => {
     s.x2 = q.x; s.y2 = q.y;
     if (Math.hypot(s.x2 - s.x1, s.y2 - s.y1) < 4) { state.shapes = state.shapes.filter((x) => x !== s); state.sel = null; render(); return; }
     state.sel = s.id; pushUndo(dpre); render(); syncProps();
+    e.preventDefault();
+    return;
+  }
+  if (state.tool === 'count') {
+    drag = { kind: 'cbox', pre, start: p, moved: false };
+    svg.setPointerCapture(e.pointerId);
     e.preventDefault();
     return;
   }
@@ -1319,6 +1409,9 @@ svg.addEventListener('pointermove', (e) => {
     const hit = state.shapes.filter((sh) => { const b = bounds(sh); return b.x <= r.x + r.w && b.x + b.w >= r.x && b.y <= r.y + r.h && b.y + b.h >= r.y; }).map((sh) => sh.id);
     state.sels = [...drag.base.filter((id) => !hit.includes(id)), ...hit];
     syncProps();
+  } else if (drag.kind === 'cbox') {
+    if (Math.hypot(p.x - drag.start.x, p.y - drag.start.y) * state.zoom > 5) drag.moved = true;
+    if (drag.moved) { state.marquee = { x: Math.min(drag.start.x, p.x), y: Math.min(drag.start.y, p.y), w: Math.abs(p.x - drag.start.x), h: Math.abs(p.y - drag.start.y) }; renderUI(); }
   } else if (drag.kind === 'bnode') {
     drag.node.hx = p.x; drag.node.hy = p.y;
   } else if (drag.kind === 'create') {
@@ -1379,6 +1472,11 @@ function endDrag() {
   if (!drag) return;
   const d = drag; drag = null;
   const s = d.s;
+  if (d.kind === 'cbox') {
+    const box = state.marquee; state.marquee = null;
+    if (d.moved && box && box.w >= 6 && box.h >= 6) { renderUI(); countBox(box, d.pre); } else countClick(d.start, d.pre);
+    return;
+  }
   if (d.kind === 'bnode') { render(); return; }
   if (d.kind === 'marquee') { state.marquee = null; syncProps(); render(); return; }
   if (d.kind === 'create') {
@@ -1977,7 +2075,7 @@ loadHotkeys();
 // ------------------------------------------------------------------ keyboard shortcut help
 const SHORTCUTS = [
   ['Tools', [['Select / move', 'V'], ['Rectangle', 'R'], ['Ellipse', 'E'], ['Line', 'L'], ['Arrow', 'A'], ['Pen (bezier curves)', 'P'], ['Freehand (smoothed)', 'F'],
-    ['Text', 'T'], ['Text box', 'B'], ['Balloon', 'C'], ['Step number', 'N'], ['Dimension (click two points; drag the middle handle to move the dimension line)', 'D'], ['Angle dimension (click the vertex, then a point on each line; drag the middle handle for the arc size)', 'G'], ['Highlight', 'H'], ['Calculator / unit converter sidebar', 'F2'], ['Crank & slider simulator', 'F3'], ['Blur region', 'U'], ['Pixelate region', 'X'], ['Recognise text in region (OCR)', 'O'], ['Emoji stamp', 'M']]],
+    ['Text', 'T'], ['Text box', 'B'], ['Balloon', 'C'], ['Step number', 'N'], ['Dimension (click two points; drag the middle handle to move the dimension line)', 'D'], ['Count items (click each item, or drag a box round one item to find all similar ones; Enter starts a new count)', 'Y'], ['Angle dimension (click the vertex, then a point on each line; drag the middle handle for the arc size)', 'G'], ['Highlight', 'H'], ['Calculator / unit converter sidebar', 'F2'], ['Crank & slider simulator', 'F3'], ['Blur region', 'U'], ['Pixelate region', 'X'], ['Recognise text in region (OCR)', 'O'], ['Emoji stamp', 'M']]],
   ['Selecting', [['Select several', 'Drag a box, or Shift/Ctrl + click'], ['Select all', 'Ctrl + A'], ['Deselect / back to Select', 'Esc'], ['Edit text of selected / dimension label', 'Enter / double-click']]],
   ['Style', [['Copy style of selected shape', 'Ctrl + Shift + C'], ['Paste style onto selection', 'Ctrl + Shift + V'], ['Style painter tool', 'K'], ['Context menu with these and more', 'right-click a shape']]],
   ['Editing the selection', [['Nudge 1 px', '← ↑ → ↓'], ['Nudge 10 px', 'Shift + arrow keys'], ['Duplicate', 'Ctrl + D'], ['Bring to front', 'Ctrl + ]'],
@@ -2148,7 +2246,7 @@ stage.addEventListener('wheel', (e) => {
 }, { passive: false });
 addEventListener('resize', () => { if (state.loaded && state.zoom <= 1) fit(); });
 
-const KEYS = { v: 'select', r: 'rect', e: 'ellipse', l: 'line', a: 'arrow', f: 'pen', p: 'bezier', t: 'text', b: 'textbox', c: 'balloon', h: 'highlight', n: 'step', u: 'blur', x: 'pixelate', o: 'ocr', m: 'emoji', k: 'painter', d: 'dim', g: 'adim' };
+const KEYS = { v: 'select', r: 'rect', e: 'ellipse', l: 'line', a: 'arrow', f: 'pen', p: 'bezier', t: 'text', b: 'textbox', c: 'balloon', h: 'highlight', n: 'step', u: 'blur', x: 'pixelate', o: 'ocr', m: 'emoji', k: 'painter', d: 'dim', g: 'adim', y: 'count' };
 function toggleCalc() {
   if (!window.ShareVCalc) return;
   if (!$('calcSide').hidden) openPanel(null); else window.ShareVCalc.open();
@@ -2190,6 +2288,7 @@ addEventListener('keydown', (e) => {
   }
   if (k === 'delete' || k === 'backspace') { deleteSel(); e.preventDefault(); }
   else if (k === 'escape') { cancelDim(); cancelAdim(); state.sel = null; setTool('select'); render(); }
+  else if (k === 'enter' && state.tool === 'count') { state.countActive = null; flash('New count started'); e.preventDefault(); }
   else if (k === 'enter') { const s = state.sels.length === 1 && byId(state.sel); if (s && (TEXTY.has(s.type) || s.type === 'dim' || s.type === 'adim')) { startEdit(s, snapshot(), false); e.preventDefault(); } }
   else if (k.startsWith('arrow') && state.sels.length) {
     const d = e.shiftKey ? 10 : 1;
