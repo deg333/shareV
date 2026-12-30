@@ -331,3 +331,14 @@ button.emojibtn img { width: 22px; height: 22px; display: block; }
 #viewTrig .ucchart { margin: 6px 0; font-size: 12px; color: #b9c5de; }
 #viewTrig .ucchart summary { cursor: pointer; padding: 4px 0; }
 #viewTrig #ucChartView svg { width: 100%; height: auto; border-radius: 8px; background: #fff; }
+
+#arrDlg { position: fixed; right: 18px; bottom: 44px; z-index: 55; }
+#arrDlg[hidden] { display: none; }
+#arrDlg .card { position: relative; width: min(520px, 92vw); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 18px 14px; box-shadow: 0 8px 30px rgba(0,0,0,.5); }
+#arrDlg h2 { margin: 0 0 8px; font-size: 15px; font-weight: 600; } #arrDlg h2 .n { color: var(--dim); font-weight: 400; font-size: 13px; }
+#arrDlg .x { position: absolute; top: 6px; right: 8px; font-size: 20px; min-width: 30px; }
+#arrDlg .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; margin-top: 8px; } #arrDlg .grid[hidden] { display: none; }
+#arrDlg label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--dim); }
+#arrDlg label.wide { grid-column: 1 / -1; }
+#arrDlg input[type=number], #arrDlg select { width: 100%; box-sizing: border-box; }
+#arrDlg .line { display: flex; gap: 8px; } #arrDlg .line.end { justify-content: flex-end; margin-top: 12px; }

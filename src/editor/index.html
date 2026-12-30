@@ -90,6 +90,7 @@
     <label class="chk" title="Drop shadow"><input type="checkbox" id="pShadow"> shadow</label>
     <label title="Shadow size"><span class="lbl">Soft</span> <input type="number" id="pShadowSize" min="1" max="40" value="4"></label>
     <label id="pEmojiLbl" title="Choose the emoji to stamp"><span class="lbl">Emoji</span> <button id="pEmoji" class="emojibtn"></button></label>
+    <label title="Copy the markers of this count into a rectangular or radial pattern"><button id="pCountArr">Array…</button></label>
     <label title="How alike an item must be to the sample box to be counted (higher = stricter). Changing it re-runs the search">Match <input type="number" id="pCountSim" min="40" max="99" value="80" style="width:56px">%</label>
     <label title="Outline around the dimension lines, arrows and label (0 = none), and its colour">Outline <input type="number" id="pDimOl" min="0" max="20" value="0" style="width:56px"><input type="color" id="pDimOlC" value="#ffffff"></label>
     <label title="Real length of the selected dimension. Type a value to calibrate: the scale changes and every dimension follows">Length <input type="number" id="pDimLen" min="0" step="any" style="width:84px"></label>
@@ -168,6 +169,27 @@
   <button data-act="bake" id="bakeBtn">Burn blur / pixelate into saved image</button>
   <button data-act="reset">Reset tool options to defaults</button>
   <div class="note">Tool colours and options are saved automatically in <code>ShareV-Data/ui-settings.json</code>.</div>
+</div>
+<div id="arrDlg" hidden>
+  <div class="card" role="dialog" aria-label="Array the count">
+    <button class="x" id="arrClose" title="Cancel (Esc)">&times;</button>
+    <h2>Array the count <span class="n" id="arrTotal"></span></h2>
+    <div class="line"><label>Pattern <select id="arrMode"><option value="rect">Rectangular</option><option value="radial">Radial</option></select></label></div>
+    <div id="arrRect" class="grid">
+      <label>Columns <input type="number" id="arrCols" min="1" max="200" value="3"></label>
+      <label>Rows <input type="number" id="arrRows" min="1" max="200" value="3"></label>
+      <label title="Distance between columns in image pixels (negative = to the left)">Column spacing <input type="number" id="arrDx" value="60"></label>
+      <label title="Distance between rows in image pixels (negative = upwards)">Row spacing <input type="number" id="arrDy" value="60"></label>
+    </div>
+    <div id="arrRadial" class="grid" hidden>
+      <label title="Total number of copies, the original included">Copies <input type="number" id="arrN" min="1" max="360" value="6"></label>
+      <label title="360 = evenly round the full circle; less = from the original to this angle. Negative turns anticlockwise">Angle <input type="number" id="arrAng" value="360"></label>
+      <label>Centre X <input type="number" id="arrCx" value="0"></label>
+      <label>Centre Y <input type="number" id="arrCy" value="0"></label>
+      <label class="wide"><button id="arrPick">Pick centre on the image</button></label>
+    </div>
+    <div class="line end"><button id="arrCancel">Cancel</button><button id="arrOk" class="primary">Apply</button></div>
+  </div>
 </div>
 <div id="saveDlg" hidden>
   <div class="card" role="dialog" aria-label="Saving and file names">

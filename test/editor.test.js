@@ -989,6 +989,20 @@ const SHOT = process.env.SHOT; // optional screenshot path
     await page.mouse.click(rx, ry);
     assert.strictEqual(await page.evaluate(() => window.__state.shapes.find((s) => s.type === 'count').pts.length), 4, 'a found marker can be removed');
     assert.strictEqual(await page.evaluate(() => window.__state.tool), 'count', 'tool stays active');
+    // array the count: rectangular, then radial
+    await page.click('#pCountArr');
+    await page.waitForSelector('#arrDlg:not([hidden])');
+    await page.selectOption('#arrMode', 'rect'); await page.fill('#arrCols', '2'); await page.fill('#arrRows', '2'); await page.fill('#arrDx', '0'); await page.fill('#arrDy', '300');
+    assert.strictEqual(await page.evaluate(() => window.__state.shapes.find((s) => s.type === 'count').pts.length), 8, 'live preview: 4 markers x 2 rows');
+    await page.click('#arrCancel');
+    assert.strictEqual(await page.evaluate(() => window.__state.shapes.find((s) => s.type === 'count').pts.length), 4, 'Cancel restores the count');
+    await page.click('#pCountArr');
+    await page.selectOption('#arrMode', 'radial'); await page.fill('#arrN', '3'); await page.fill('#arrAng', '360'); await page.fill('#arrCx', '400'); await page.fill('#arrCy', '250');
+    await page.click('#arrOk');
+    assert.strictEqual(await page.evaluate(() => window.__state.shapes.find((s) => s.type === 'count').pts.length), 12, 'radial: 3 copies of 4 markers');
+    assert.ok((await page.evaluate(() => window.__sharev.buildSvg())).includes('>Count: 12<'), 'total updated');
+    await page.click('#bUndo');
+    assert.strictEqual(await page.evaluate(() => window.__state.shapes.find((s) => s.type === 'count').pts.length), 4, 'undo reverts the array');
     // survives save / load, including the sample box
     await page.keyboard.press('Escape');
     const saved = await page.evaluate(() => window.__sharev.buildSvg());

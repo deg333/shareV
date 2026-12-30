@@ -88,7 +88,34 @@
     return keep.map((c) => ({ x: Math.round((c.x + tw / 2) * S.fx), y: Math.round((c.y + th / 2) * S.fy), score: +c.score.toFixed(3) }));
   }
 
-  const api = { findSimilar };
+  /**
+   * Copy a set of marker points into an array pattern (like a CAD array).
+   * rect:   {mode:'rect', cols, rows, dx, dy}                    copy (c,r) is shifted by (c*dx, r*dy)
+   * radial: {mode:'radial', n, sweep, cx, cy}                    n copies (the original included) rotated about (cx,cy);
+   *         a sweep of 360 or more spreads them evenly round the full circle, a smaller sweep puts the last copy at `sweep`.
+   *         Positive angles turn clockwise on screen.
+   * The original points come first; duplicates (copies landing on the same spot) are dropped; at most 5000 points are produced.
+   */
+  function arrayPoints(base, o) {
+    const out = [], seen = new Set(), add = (x, y) => {
+      x = Math.round(x * 10) / 10 + 0; y = Math.round(y * 10) / 10 + 0; // "+ 0" turns -0 into 0
+      const k = x + ',' + y; if (seen.has(k) || out.length >= 5000) return; seen.add(k); out.push([x, y]);
+    };
+    if (o.mode === 'radial') {
+      const n = Math.max(1, Math.min(360, Math.round(o.n) || 1)), sw = +o.sweep || 0;
+      const step = n < 2 ? 0 : Math.abs(sw) >= 360 ? sw / n : sw / (n - 1);
+      for (let i = 0; i < n; i++) {
+        const a = (i * step * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
+        for (const q of base) add(o.cx + (q[0] - o.cx) * c - (q[1] - o.cy) * s, o.cy + (q[0] - o.cx) * s + (q[1] - o.cy) * c);
+      }
+    } else {
+      const cols = Math.max(1, Math.min(200, Math.round(o.cols) || 1)), rows = Math.max(1, Math.min(200, Math.round(o.rows) || 1));
+      for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) for (const q of base) add(q[0] + c * o.dx, q[1] + r * o.dy);
+    }
+    return out;
+  }
+
+  const api = { findSimilar, arrayPoints };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') window.ShareVMatch = api;
 })();

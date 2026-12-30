@@ -702,7 +702,9 @@ function renderUI() {
     ui.innerHTML = out;
     return;
   }
-  if (state.tool === 'count') { const mq = state.marquee; ui.innerHTML = mq ? `<rect x="${mq.x}" y="${mq.y}" width="${mq.w}" height="${mq.h}" fill="rgba(255,176,32,.15)" stroke="#ffb020" stroke-width="${2 / z}" stroke-dasharray="${6 / z} ${4 / z}" pointer-events="none"/>` : ''; return; }
+  const cross = state.arrCentre ? `<g pointer-events="none" stroke="#ffb020" stroke-width="${2 / z}"><line x1="${state.arrCentre.x - 12 / z}" y1="${state.arrCentre.y}" x2="${state.arrCentre.x + 12 / z}" y2="${state.arrCentre.y}"/><line x1="${state.arrCentre.x}" y1="${state.arrCentre.y - 12 / z}" x2="${state.arrCentre.x}" y2="${state.arrCentre.y + 12 / z}"/><circle cx="${state.arrCentre.x}" cy="${state.arrCentre.y}" r="${5 / z}" fill="none"/></g>` : '';
+  if (state.arrCentre && state.tool !== 'count') { ui.innerHTML = cross; return; }
+  if (state.tool === 'count') { const mq = state.marquee; ui.innerHTML = cross + (mq ? `<rect x="${mq.x}" y="${mq.y}" width="${mq.w}" height="${mq.h}" fill="rgba(255,176,32,.15)" stroke="#ffb020" stroke-width="${2 / z}" stroke-dasharray="${6 / z} ${4 / z}" pointer-events="none"/>` : ''); return; }
   if (state.tool !== 'select') { ui.innerHTML = ''; return; }
   const sel = selShapes();
   const mq = state.marquee;
@@ -925,7 +927,7 @@ const P = {
   width: $('pWidth'), size: $('pSize'), bold: $('pBold'), align: $('pAlign'),
   strokeA: $('pStrokeA'), fillA: $('pFillA'), textA: $('pTextA'),
   headStart: $('pHeadStart'), headEnd: $('pHeadEnd'), headSize: $('pHeadSize'), num: $('pNum'),
-  countSim: $('pCountSim'), dimOl: $('pDimOl'), dimOlC: $('pDimOlC'), dimLen: $('pDimLen'), dimPpu: $('pDimPpu'), dimUnit: $('pDimUnit'), dimDec: $('pDimDec'),
+  countSim: $('pCountSim'), countArr: $('pCountArr'), dimOl: $('pDimOl'), dimOlC: $('pDimOlC'), dimLen: $('pDimLen'), dimPpu: $('pDimPpu'), dimUnit: $('pDimUnit'), dimDec: $('pDimDec'),
   amount: $('pAmount'), shadow: $('pShadow'), shadowSize: $('pShadowSize'),
 };
 const KEYMAP = {
@@ -942,7 +944,7 @@ const RELEVANT = {
   step: ['fill', 'text', 'stroke', 'width', 'size', 'num'],
   dim: ['stroke', 'width', 'text', 'size', 'headSize', 'dimOl', 'dimOlC', 'dimLen', 'dimPpu', 'dimUnit', 'dimDec'],
   adim: ['stroke', 'width', 'text', 'size', 'headSize', 'dimOl', 'dimOlC'],
-  count: ['fill', 'text', 'stroke', 'width', 'size', 'countSim'],
+  count: ['fill', 'text', 'stroke', 'width', 'size', 'countSim', 'countArr'],
   blur: ['amount'], pixelate: ['amount'], ocr: [], emoji: ['size', 'emoji'],
 };
 for (const k of Object.keys(RELEVANT)) if (SHADOWY.has(k)) RELEVANT[k] = [...RELEVANT[k], 'shadow', 'shadowSize'];
@@ -1139,6 +1141,46 @@ function runMatch(g, box) {
   for (const q of byY) { const r = rows[rows.length - 1]; if (r && q[1] - r[0][1] <= tol) r.push(q); else rows.push([q]); }
   g.pts = rows.flatMap((r) => r.sort((a, b) => a[0] - b[0]));
 }
+// ---- array the markers of a count (rectangular / radial), with a live preview that Cancel undoes
+const arr = { g: null, base: null, orig: null, pre: '', pick: false };
+const arrParams = () => ({
+  mode: $('arrMode').value, cols: +$('arrCols').value, rows: +$('arrRows').value, dx: +$('arrDx').value || 0, dy: +$('arrDy').value || 0,
+  n: +$('arrN').value, sweep: +$('arrAng').value || 0, cx: +$('arrCx').value || 0, cy: +$('arrCy').value || 0,
+});
+function arrPreview() {
+  if (!arr.g) return;
+  const o = arrParams();
+  $('arrRect').hidden = o.mode !== 'rect'; $('arrRadial').hidden = o.mode !== 'radial';
+  arr.g.pts = window.ShareVMatch.arrayPoints(arr.base, o).map((q) => (q.length === 2 ? [q[0], q[1], 1] : q));
+  $('arrTotal').textContent = `- ${arr.g.pts.length} markers`;
+  state.arrCentre = o.mode === 'radial' ? { x: o.cx, y: o.cy } : null;
+  render();
+}
+function openArray() {
+  const g = (state.sels.length === 1 && byId(state.sel) && byId(state.sel).type === 'count' && byId(state.sel)) || countGroup(false);
+  if (!g || !g.pts.length) { flash('Count something first (click items or drag a box round one), then array it'); return; }
+  closeArray(true);
+  arr.g = g; arr.orig = g.pts.map((q) => q.slice()); arr.base = g.pts.map((q) => [q[0], q[1]]); arr.pre = snapshot(); state.sel = g.id;
+  const xs = arr.base.map((q) => q[0]), ys = arr.base.map((q) => q[1]);
+  const w = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys), gap = g.size * 1.6;
+  $('arrDx').value = Math.round(w + gap); $('arrDy').value = Math.round(h + gap);
+  $('arrCx').value = Math.round((Math.min(...xs) + Math.max(...xs)) / 2); $('arrCy').value = Math.round(Math.max(...ys) + 120);
+  $('arrDlg').hidden = false;
+  arrPreview();
+}
+function closeArray(cancel) {
+  if (!arr.g) { $('arrDlg').hidden = true; return; }
+  if (cancel) arr.g.pts = arr.orig;
+  arr.g = null; arr.base = null; arr.pick = false; state.arrCentre = null;
+  $('arrDlg').hidden = true; render();
+}
+$('pCountArr').addEventListener('click', openArray);
+for (const id of ['arrMode', 'arrCols', 'arrRows', 'arrDx', 'arrDy', 'arrN', 'arrAng', 'arrCx', 'arrCy']) $(id).addEventListener('input', arrPreview);
+$('arrCancel').onclick = $('arrClose').onclick = () => closeArray(true);
+$('arrOk').onclick = () => { if (!arr.g) return; const g = arr.g; flash(`Array applied: ${g.pts.length} markers`); const pre = arr.pre; arr.g = null; arr.base = null; state.arrCentre = null; $('arrDlg').hidden = true; pushUndo(pre); render(); syncProps(); };
+$('arrPick').onclick = () => { arr.pick = true; flash('Click the centre of the radial array on the image'); };
+$('arrDlg').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') closeArray(true); });
+
 function countClick(p, pre) {
   const g = countGroup(false);
   const r = ((g ? g.size : toolOpts.count.size) / 2) + 3 / state.zoom;
@@ -1274,6 +1316,7 @@ svg.addEventListener('pointerdown', (e) => {
   commitEdit();
   const p = pt(e);
   const pre = snapshot();
+  if (arr.pick && arr.g) { arr.pick = false; $('arrCx').value = Math.round(p.x); $('arrCy').value = Math.round(p.y); arrPreview(); e.preventDefault(); return; }
   if (state.tool === 'painter') { // format painter: the first click (or Shift-click) picks the style, further clicks apply it
     const hit = e.target.closest && e.target.closest('[data-id]');
     const s = hit && byId(+hit.dataset.id);

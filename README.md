@@ -213,3 +213,10 @@ Key **Y** (toolbar button with three dots and a tick). **Click** each item to dr
 
 ## Automatic clipboard copy
 After every capture (hotkey, toolbar or tray) the screenshot is put on the clipboard, and every **Save SVG / Save as / Export PNG** also copies the finished picture (with your annotations) to the clipboard. Turn it off in **Settings ▸ Saving & file names…** ("Copy the picture to the clipboard…"); the setting is `autoCopy` in `ShareV-Data/settings.json`.
+
+## Array a count
+Select a count (or just finish one with the Count tool) and click **Array…** in the options bar. The markers already made are copied into a pattern, with a live preview you can Cancel:
+- **Rectangular:** columns × rows with a column and a row spacing (negative spacing goes left / up). The spacing starts at the size of the counted group plus a gap.
+- **Radial:** number of copies (the original included), a sweep angle (360 = evenly round the full circle, less = from the original to that angle, negative = anticlockwise) and a centre — type it or use **Pick centre on the image**.
+
+Copies that would land on the same spot are dropped, and **Count: N** updates to the new total. Apply is one undo step.
